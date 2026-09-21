@@ -31,6 +31,19 @@ type Handshake struct {
 	Capabilities  []string `json:"capabilities"`
 }
 
+type TransferSpec struct {
+	Engine        string `json:"engine"`
+	Source        string `json:"source"`
+	Destination   string `json:"destination"`
+	ManagedConfig string `json:"managed_config"`
+}
+
+type TransferResult struct {
+	ExitCode int    `json:"exit_code"`
+	Stdout   string `json:"stdout,omitempty"`
+	Stderr   string `json:"stderr,omitempty"`
+}
+
 func Write(w io.Writer, value any) error {
 	b, err := json.Marshal(value)
 	if err != nil {

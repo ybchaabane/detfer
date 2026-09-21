@@ -7,14 +7,17 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"remote-xfer/internal/agent"
 	"remote-xfer/internal/bootstrap"
 	"remote-xfer/internal/bootstrap/sshconfig"
 	"remote-xfer/internal/config"
 	"remote-xfer/internal/endpoint"
+	"remote-xfer/internal/model"
 	"remote-xfer/internal/planner"
 	"remote-xfer/internal/process"
 	"remote-xfer/internal/protocol"
@@ -48,6 +51,8 @@ func main() {
 		runSetup(os.Args[2:])
 	case "doctor":
 		runDoctor(os.Args[2:])
+	case "cp":
+		runCopy(os.Args[2:])
 	default:
 		fmt.Fprintf(os.Stderr, "unknown command %q\n", os.Args[1])
 		usage()
@@ -55,7 +60,7 @@ func main() {
 	}
 }
 func usage() {
-	fmt.Println("usage: ssh-xfer {version|endpoints|plan SRC DST|setup NODE --targets A,B --binary PATH|doctor NODE --targets A,B}")
+	fmt.Println("usage: ssh-xfer {version|endpoints|plan SRC DST|setup NODE --targets A,B --binary PATH|doctor NODE --targets A,B|cp SRC DST}")
 }
 func configPath() string {
 	if p := os.Getenv("SSH_XFER_CONFIG"); p != "" {
@@ -202,4 +207,94 @@ func runDoctor(args []string) {
 		os.Exit(1)
 	}
 	fmt.Println("doctor: ready")
+}
+
+func runCopy(args []string) {
+	fs := flag.NewFlagSet("cp", flag.ExitOnError)
+	jsonOut := fs.Bool("json", false, "emit JSON")
+	_ = fs.Parse(args)
+	if fs.NArg() != 2 {
+		fatal(errors.New("cp requires SRC and DST"))
+	}
+	c := loadConfig()
+	route, err := planner.Plan(c, fs.Arg(0), fs.Arg(1))
+	if err != nil {
+		fatal(err)
+	}
+	if route.Direction != model.Pull {
+		fatal(errors.New("initial foreground transfer supports remote source to executor destination only"))
+	}
+	sourceLoc := c.Locations[route.Source.Location]
+	destLoc := c.Locations[route.Destination.Location]
+	executor := c.Nodes[route.Executor]
+	sourcePath, err := rootedPath(sourceLoc.Root, route.Source.Path)
+	if err != nil {
+		fatal(err)
+	}
+	destination, err := rootedPath(destLoc.Root, route.Destination.Path)
+	if err != nil {
+		fatal(err)
+	}
+	home, err := remoteHome(context.Background(), executor)
+	if err != nil {
+		fatal(err)
+	}
+	spec := protocol.TransferSpec{Engine: route.Engine, Source: sourceLoc.Node + ":" + sourcePath, Destination: destination, ManagedConfig: path.Join(home, ".config/ssh-xfer/ssh/config")}
+	request := protocol.Request{RequestID: fmt.Sprintf("%d", time.Now().UnixNano()), Method: "job.submit", Params: spec}
+	client := agent.Client{Runner: process.OSRunner{}, AgentPath: path.Join(home, ".local/bin/ssh-xfer")}
+	response, err := client.Call(context.Background(), executor, request)
+	if err != nil {
+		fatal(err)
+	}
+	var transfer protocol.TransferResult
+	if err := json.Unmarshal(response.Result, &transfer); err != nil {
+		fatal(fmt.Errorf("decode transfer result: %w", err))
+	}
+	if *jsonOut {
+		emit(map[string]any{"route": route, "result": transfer})
+		if transfer.ExitCode != 0 {
+			os.Exit(1)
+		}
+		return
+	}
+	fmt.Printf("Executor: %s\nEngine: %s\nSource: %s\nDestination: %s\nExit code: %d\n", route.Executor, route.Engine, spec.Source, spec.Destination, transfer.ExitCode)
+	if transfer.Stdout != "" {
+		fmt.Print(transfer.Stdout)
+	}
+	if transfer.Stderr != "" {
+		fmt.Fprint(os.Stderr, transfer.Stderr)
+	}
+	if transfer.ExitCode != 0 {
+		os.Exit(1)
+	}
+}
+
+func remoteHome(ctx context.Context, node model.Node) (string, error) {
+	result, err := (process.OSRunner{}).Run(ctx, endpoint.Command(node, "printf", "%s", "$HOME"))
+	if err != nil {
+		return "", err
+	}
+	home, err := endpoint.ParseProbeValue(result)
+	if err != nil {
+		return "", err
+	}
+	if !strings.HasPrefix(home, "/") || strings.ContainsAny(home, "\r\n;|&$`'\"") {
+		return "", fmt.Errorf("remote home path is unsafe: %q", home)
+	}
+	return home, nil
+}
+
+func rootedPath(root, relative string) (string, error) {
+	if !strings.HasPrefix(root, "/") {
+		return "", fmt.Errorf("location root must be absolute: %q", root)
+	}
+	if relative == "" || strings.Contains(relative, "\x00") {
+		return "", errors.New("transfer path is empty or contains NUL")
+	}
+	for _, part := range strings.Split(relative, "/") {
+		if part == ".." {
+			return "", fmt.Errorf("transfer path escapes location root: %q", relative)
+		}
+	}
+	return path.Join(root, relative), nil
 }

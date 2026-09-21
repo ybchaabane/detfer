@@ -1,6 +1,7 @@
 package process
 
 import (
+	"bytes"
 	"context"
 	"os"
 	"os/exec"
@@ -11,12 +12,16 @@ type Command struct {
 	Args    []string
 	Env     []string
 	Dir     string
+	Stdin   []byte
 }
 
 func (c Command) Exec(ctx context.Context) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, c.Program, c.Args...)
 	cmd.Env = append(os.Environ(), c.Env...)
 	cmd.Dir = c.Dir
+	if c.Stdin != nil {
+		cmd.Stdin = bytes.NewReader(c.Stdin)
+	}
 	return cmd
 }
 

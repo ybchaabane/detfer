@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"remote-xfer/internal/agent"
 	"remote-xfer/internal/bootstrap"
 	"remote-xfer/internal/bootstrap/sshconfig"
 	"remote-xfer/internal/config"
@@ -24,6 +25,12 @@ const version = "0.1.0-dev"
 func main() {
 	if len(os.Args) < 2 {
 		usage()
+		return
+	}
+	if len(os.Args) == 3 && os.Args[1] == "agent" && os.Args[2] == "rpc" {
+		if err := (agent.Server{Version: version}).Serve(os.Stdin, os.Stdout); err != nil {
+			fatal(err)
+		}
 		return
 	}
 	switch os.Args[1] {

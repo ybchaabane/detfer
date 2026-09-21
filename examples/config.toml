@@ -1,0 +1,21 @@
+[nodes.gamma]
+ssh = "transfer.gamma"
+forward_agent = true
+
+[nodes.alpha]
+ssh = "alpha"
+public_key = "~/.ssh/id_ed25519_alpha.pub"
+
+[nodes.beta]
+ssh = "beta"
+public_key = "~/.ssh/id_ed25519_beta.pub"
+
+[locations.gamma-project]
+type = "filesystem"
+node = "gamma"
+root = "/project/example"
+
+[locations.alpha-work]
+type = "filesystem"
+node = "alpha"
+root = "/mnt/lustre/example"

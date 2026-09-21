@@ -60,6 +60,13 @@ func (s Service) Setup(ctx context.Context, executor model.Node, targets []Targe
 			return err
 		}
 	}
+	if failures := s.Doctor(ctx, executor, targets); len(failures) > 0 {
+		messages := make([]string, 0, len(failures))
+		for _, failure := range failures {
+			messages = append(messages, failure.Error())
+		}
+		return fmt.Errorf("bootstrap validation failed: %s", strings.Join(messages, "; "))
+	}
 	return nil
 }
 

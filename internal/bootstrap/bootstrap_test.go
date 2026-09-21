@@ -37,3 +37,14 @@ func TestSetupRejectsUnsafeExecutor(t *testing.T) {
 		t.Fatal("expected unsafe alias error")
 	}
 }
+
+func TestSetupValidatesInstalledRuntime(t *testing.T) {
+	runner := &recordingRunner{}
+	err := (Service{Runner: runner, Version: "0.1.0", Binary: "dist/ssh-xfer"}).Setup(context.Background(), model.Node{SSH: "gamma"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(runner.calls) < 10 {
+		t.Fatalf("expected provisioning and validation calls, got %d", len(runner.calls))
+	}
+}

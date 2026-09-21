@@ -1,0 +1,210 @@
+package bootstrap
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+
+	"remote-xfer/internal/bootstrap/install"
+	"remote-xfer/internal/bootstrap/sshconfig"
+	"remote-xfer/internal/endpoint"
+	"remote-xfer/internal/model"
+	"remote-xfer/internal/process"
+)
+
+const toolName = "ssh-xfer"
+
+var safePath = regexp.MustCompile(`^/[A-Za-z0-9._/+:-]+$`)
+
+type Service struct {
+	Runner  process.Runner
+	Version string
+	Binary  string
+}
+
+type Target struct {
+	Node   model.Node
+	Config endpoint.SSHConfig
+}
+
+func (s Service) Setup(ctx context.Context, executor model.Node, targets []Target) error {
+	if s.Runner == nil {
+		return fmt.Errorf("bootstrap runner is required")
+	}
+	if s.Version == "" || s.Binary == "" {
+		return fmt.Errorf("bootstrap version and binary are required")
+	}
+	if !safeAlias(executor.SSH) {
+		return fmt.Errorf("unsafe executor SSH alias %q", executor.SSH)
+	}
+	platform, err := s.remotePlatform(ctx, executor)
+	if err != nil {
+		return err
+	}
+	if platform == "" {
+		return fmt.Errorf("remote platform detection returned empty result")
+	}
+	home, err := s.remoteHome(ctx, executor)
+	if err != nil {
+		return err
+	}
+	versioned, current := install.Paths(home, s.Version, toolName)
+	if err := s.installAt(ctx, executor, versioned, current); err != nil {
+		return err
+	}
+	for _, target := range targets {
+		if err := s.configureTarget(ctx, executor, home, target); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s Service) Doctor(ctx context.Context, executor model.Node, targets []Target) []error {
+	var failures []error
+	if s.Runner == nil {
+		return []error{fmt.Errorf("bootstrap runner is required")}
+	}
+	if _, err := s.remotePlatform(ctx, executor); err != nil {
+		failures = append(failures, err)
+		return failures
+	}
+	home, err := s.remoteHome(ctx, executor)
+	if err != nil {
+		failures = append(failures, err)
+		return failures
+	}
+	managed := filepath.Join(home, ".config/ssh-xfer/ssh/config")
+	if _, err := s.Runner.Run(ctx, endpoint.Command(executor, "test", "-S", "$SSH_AUTH_SOCK")); err != nil {
+		failures = append(failures, fmt.Errorf("forwarded SSH agent unavailable: %w", err))
+	}
+	if _, err := s.Runner.Run(ctx, endpoint.Command(executor, "ssh-add", "-L")); err != nil {
+		failures = append(failures, fmt.Errorf("forwarded SSH identities unavailable: %w", err))
+	}
+	if _, err := s.Runner.Run(ctx, endpoint.Command(executor, filepath.Join(home, ".local/bin/ssh-xfer"), "version", "--json")); err != nil {
+		failures = append(failures, fmt.Errorf("remote runtime unavailable: %w", err))
+	}
+	if _, err := s.Runner.Run(ctx, endpoint.Command(executor, "rsync", "--version")); err != nil {
+		failures = append(failures, fmt.Errorf("remote rsync unavailable: %w", err))
+	}
+	if _, err := s.Runner.Run(ctx, endpoint.Command(executor, "test", "-r", managed)); err != nil {
+		failures = append(failures, fmt.Errorf("managed SSH config: %w", err))
+	}
+	for _, target := range targets {
+		if err := sshconfig.ValidatePublicKeyPath(target.Node.PublicKey); err != nil {
+			failures = append(failures, err)
+			continue
+		}
+		if _, err := s.Runner.Run(ctx, endpoint.BatchCommand(target.Node, managed, target.Node.Name, "true")); err != nil {
+			failures = append(failures, fmt.Errorf("%s second-hop authentication: %w", target.Node.Name, err))
+		}
+	}
+	return failures
+}
+
+func (s Service) remoteHome(ctx context.Context, node model.Node) (string, error) {
+	result, err := s.Runner.Run(ctx, endpoint.Command(node, "printf", "%s", "$HOME"))
+	if err != nil {
+		return "", fmt.Errorf("detect remote home: %w", err)
+	}
+	home, err := endpoint.ParseProbeValue(result)
+	if err != nil {
+		return "", err
+	}
+	if !safePath.MatchString(home) {
+		return "", fmt.Errorf("remote home path is unsafe: %q", home)
+	}
+	return home, nil
+}
+
+func (s Service) remotePlatform(ctx context.Context, node model.Node) (string, error) {
+	osResult, err := s.Runner.Run(ctx, endpoint.Command(node, "uname", "-s"))
+	if err != nil {
+		return "", fmt.Errorf("detect remote OS: %w", err)
+	}
+	archResult, err := s.Runner.Run(ctx, endpoint.Command(node, "uname", "-m"))
+	if err != nil {
+		return "", fmt.Errorf("detect remote architecture: %w", err)
+	}
+	osName, err := endpoint.ParseProbeValue(osResult)
+	if err != nil {
+		return "", err
+	}
+	arch, err := endpoint.ParseProbeValue(archResult)
+	if err != nil {
+		return "", err
+	}
+	return install.Platform(osName, arch)
+}
+
+func (s Service) installAt(ctx context.Context, node model.Node, versioned, current string) error {
+	if !safePath.MatchString(versioned) || !safePath.MatchString(current) {
+		return fmt.Errorf("unsafe generated installation path")
+	}
+	tmp := versioned + ".tmp"
+	if _, err := s.Runner.Run(ctx, endpoint.Command(node, "mkdir", "-p", filepath.Dir(versioned))); err != nil {
+		return fmt.Errorf("create runtime directory: %w", err)
+	}
+	if err := s.copy(ctx, s.Binary, node.SSH+":"+tmp); err != nil {
+		return fmt.Errorf("upload runtime: %w", err)
+	}
+	command := "mkdir -p -- " + shellQuote(filepath.Dir(versioned)) + " && chmod 700 -- " + shellQuote(tmp) + " && " + shellQuote(tmp) + " version --json && mv -f -- " + shellQuote(tmp) + " " + shellQuote(versioned) + " && ln -sfn -- " + shellQuote(versioned) + " " + shellQuote(current)
+	if _, err := s.Runner.Run(ctx, endpoint.Command(node, "sh", "-c", command)); err != nil {
+		return fmt.Errorf("validate and activate runtime: %w", err)
+	}
+	return nil
+}
+
+func (s Service) configureTarget(ctx context.Context, executor model.Node, home string, target Target) error {
+	if err := sshconfig.ValidatePublicKeyPath(target.Node.PublicKey); err != nil {
+		return err
+	}
+	if !safeAlias(target.Node.Name) {
+		return fmt.Errorf("unsafe target alias %q", target.Node.Name)
+	}
+	managedDir := filepath.Join(home, ".config/ssh-xfer/ssh")
+	config, err := sshconfig.Render([]sshconfig.Host{sshconfig.FromNode(target.Node, target.Config.HostName, target.Config.User, target.Config.Port)}, managedDir)
+	if err != nil {
+		return err
+	}
+	if _, err := s.Runner.Run(ctx, endpoint.Command(executor, "mkdir", "-p", filepath.Join(managedDir, "keys"))); err != nil {
+		return fmt.Errorf("create managed SSH directory: %w", err)
+	}
+	if err := s.copy(ctx, target.Node.PublicKey, executor.SSH+":"+managedDir+"/keys/"+filepath.Base(target.Node.PublicKey)); err != nil {
+		return fmt.Errorf("upload %s public key: %w", target.Node.Name, err)
+	}
+	tmp, err := os.CreateTemp("", "ssh-xfer-ssh-config-")
+	if err != nil {
+		return fmt.Errorf("create managed SSH config staging file: %w", err)
+	}
+	tmpName := tmp.Name()
+	defer os.Remove(tmpName)
+	if _, err := tmp.WriteString(config); err != nil {
+		tmp.Close()
+		return fmt.Errorf("stage managed SSH config: %w", err)
+	}
+	if err := tmp.Close(); err != nil {
+		return fmt.Errorf("close managed SSH config staging file: %w", err)
+	}
+	configPath := filepath.Join(managedDir, "config")
+	if err := s.copy(ctx, tmpName, executor.SSH+":"+configPath+".tmp"); err != nil {
+		return fmt.Errorf("upload managed SSH config: %w", err)
+	}
+	if _, err := s.Runner.Run(ctx, endpoint.Command(executor, "chmod", "600", configPath+".tmp")); err != nil {
+		return fmt.Errorf("protect managed SSH config: %w", err)
+	}
+	if _, err := s.Runner.Run(ctx, endpoint.Command(executor, "mv", "-f", configPath+".tmp", configPath)); err != nil {
+		return fmt.Errorf("activate managed SSH config: %w", err)
+	}
+	return nil
+}
+
+func (s Service) copy(ctx context.Context, local, remote string) error {
+	_, err := s.Runner.Run(ctx, process.Command{Program: "scp", Args: []string{"--", local, remote}})
+	return err
+}
+func safeAlias(s string) bool    { return s != "" && !strings.ContainsAny(s, " \t\r\n;|&$`'\"") }
+func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", "'\\''") + "'" }

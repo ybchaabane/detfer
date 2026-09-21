@@ -3,6 +3,7 @@ package sshconfig
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 )
 
@@ -30,4 +31,18 @@ func ReadPublicKey(path string) ([]byte, error) {
 		return nil, fmt.Errorf("public-key file %q is empty", path)
 	}
 	return b, nil
+}
+
+func ExpandUserPath(path string) (string, error) {
+	if path == "~" {
+		return os.UserHomeDir()
+	}
+	if !strings.HasPrefix(path, "~/") {
+		return filepath.Clean(path), nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(home, strings.TrimPrefix(path, "~/")), nil
 }

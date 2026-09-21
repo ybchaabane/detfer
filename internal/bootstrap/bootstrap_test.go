@@ -1,0 +1,39 @@
+package bootstrap
+
+import (
+	"context"
+	"remote-xfer/internal/model"
+	"remote-xfer/internal/process"
+	"testing"
+)
+
+type recordingRunner struct{ calls []process.Command }
+
+func (r *recordingRunner) Run(_ context.Context, c process.Command) (process.Result, error) {
+	r.calls = append(r.calls, c)
+	if c.Program == "ssh" && len(c.Args) > 3 && c.Args[len(c.Args)-1] == "-s" {
+		return process.Result{Stdout: []byte("Linux\n")}, nil
+	}
+	if c.Program == "ssh" && len(c.Args) > 3 && c.Args[len(c.Args)-1] == "-m" {
+		return process.Result{Stdout: []byte("x86_64\n")}, nil
+	}
+	if c.Program == "ssh" && len(c.Args) > 3 && c.Args[len(c.Args)-1] == "$HOME" {
+		return process.Result{Stdout: []byte("/home/test\n")}, nil
+	}
+	if c.Program == "ssh" {
+		return process.Result{}, nil
+	}
+	return process.Result{}, nil
+}
+
+func TestShellQuote(t *testing.T) {
+	if got := shellQuote("/tmp/a'b"); got != "'/tmp/a'\\''b'" {
+		t.Fatalf("quote = %q", got)
+	}
+}
+func TestSetupRejectsUnsafeExecutor(t *testing.T) {
+	err := (Service{Runner: &recordingRunner{}, Version: "0.1.0", Binary: "dist/ssh-xfer"}).Setup(context.Background(), model.Node{SSH: "bad;host"}, nil)
+	if err == nil {
+		t.Fatal("expected unsafe alias error")
+	}
+}

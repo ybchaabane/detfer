@@ -12,3 +12,10 @@ func TestValidatePublicKeyPath(t *testing.T) {
 		}
 	}
 }
+
+func TestExpandUserPath(t *testing.T) {
+	got, err := ExpandUserPath("/tmp/key.pub")
+	if err != nil || got != "/tmp/key.pub" {
+		t.Fatalf("unexpected path: %q, %v", got, err)
+	}
+}

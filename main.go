@@ -169,6 +169,9 @@ func runSetup(args []string) {
 		fatal(errors.New("setup requires --binary PATH"))
 	}
 	c := loadConfig()
+	if err := localAgentCheck(); err != nil {
+		fatal(err)
+	}
 	executor, ok := c.Nodes[fs.Arg(0)]
 	if !ok {
 		fatal(fmt.Errorf("unknown executor node %q", fs.Arg(0)))
@@ -191,6 +194,10 @@ func runDoctor(args []string) {
 		fatal(errors.New("doctor requires an executor node"))
 	}
 	c := loadConfig()
+	if err := localAgentCheck(); err != nil {
+		fmt.Fprintln(os.Stderr, "✗", err)
+		os.Exit(1)
+	}
 	executor, ok := c.Nodes[fs.Arg(0)]
 	if !ok {
 		fatal(fmt.Errorf("unknown executor node %q", fs.Arg(0)))
@@ -207,6 +214,21 @@ func runDoctor(args []string) {
 		os.Exit(1)
 	}
 	fmt.Println("doctor: ready")
+}
+
+func localAgentCheck() error {
+	sock := os.Getenv("SSH_AUTH_SOCK")
+	if sock == "" {
+		return errors.New("SSH_AUTH_SOCK is not set; start or unlock the local SSH agent before setup")
+	}
+	info, err := os.Stat(sock)
+	if err != nil {
+		return fmt.Errorf("SSH agent socket %q is unavailable: %w", sock, err)
+	}
+	if info.Mode()&os.ModeSocket == 0 {
+		return fmt.Errorf("SSH_AUTH_SOCK %q is not a Unix socket", sock)
+	}
+	return nil
 }
 
 func runCopy(args []string) {

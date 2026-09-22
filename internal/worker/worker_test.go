@@ -95,3 +95,33 @@ func TestResolvePathsExpandsExecutorEnvironment(t *testing.T) {
 		t.Fatalf("resolved paths = %q and %q", source, destination)
 	}
 }
+
+func TestProgressWriterHandlesCarriageReturnChunks(t *testing.T) {
+	s := store.New(t.TempDir())
+	id, _ := store.NewID("gamma")
+	now := time.Now()
+	if err := s.Create(store.Job{ID: id, State: store.Running, CreatedAt: now, UpdatedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	w := &progressWriter{store: s, id: id}
+	if _, err := w.Write([]byte("\r 1,024 25%   1MB/s")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.Write([]byte("\r 2,048 50%   1MB/s\n")); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	job, err := s.Get(id)
+	if err != nil || job.Progress == nil {
+		t.Fatalf("job=%+v err=%v", job, err)
+	}
+	if job.Progress.BytesTransferred != 2048 || job.Progress.Percent != 50 || job.Progress.TotalBytes != 4096 {
+		t.Fatalf("progress=%+v", job.Progress)
+	}
+	data, _, err := s.ReadLog(id, "stdout", 0, 1024)
+	if err != nil || string(data) != "\r 1,024 25%   1MB/s\r 2,048 50%   1MB/s\n" {
+		t.Fatalf("log=%q err=%v", data, err)
+	}
+}

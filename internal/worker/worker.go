@@ -34,10 +34,12 @@ func (s Service) Run(ctx context.Context, id string) error {
 		_ = s.Store.Save(job)
 		return s.transition(job, store.Failed, "configured path expansion failed")
 	}
-	cmd := rsync.RemotePull(job.Spec.ManagedConfig, source, destination).Exec(ctx)
-	cmd.Stdout = &logWriter{store: s.Store, id: id, stream: "stdout"}
+	cmd := rsync.RemotePullWithOptions(job.Spec.ManagedConfig, source, destination, rsync.Options{Contents: job.Spec.Contents, Progress: true}).Exec(ctx)
+	progressOutput := &progressWriter{store: s.Store, id: id}
+	cmd.Stdout = progressOutput
 	cmd.Stderr = &logWriter{store: s.Store, id: id, stream: "stderr"}
 	err = cmd.Run()
+	_ = progressOutput.Flush()
 	job, getErr := s.Store.Get(id)
 	if getErr != nil {
 		return getErr
@@ -101,6 +103,50 @@ func (s Service) transition(job store.Job, to store.State, message string) error
 type logWriter struct {
 	store      *store.FileStore
 	id, stream string
+}
+
+type progressWriter struct {
+	store   *store.FileStore
+	id      string
+	pending string
+}
+
+func (w *progressWriter) Write(p []byte) (int, error) {
+	if _, err := (&logWriter{store: w.store, id: w.id, stream: "stdout"}).Write(p); err != nil {
+		return 0, err
+	}
+	w.pending += string(p)
+	for {
+		index := strings.IndexAny(w.pending, "\r\n")
+		if index < 0 {
+			break
+		}
+		w.update(w.pending[:index])
+		w.pending = w.pending[index+1:]
+	}
+	return len(p), nil
+}
+
+func (w *progressWriter) Flush() error {
+	if w.pending != "" {
+		w.update(w.pending)
+		w.pending = ""
+	}
+	return nil
+}
+
+func (w *progressWriter) update(line string) {
+	parsed, ok := rsync.ParseProgress(line)
+	if !ok {
+		return
+	}
+	job, err := w.store.Get(w.id)
+	if err != nil {
+		return
+	}
+	job.Progress = &store.Progress{BytesTransferred: parsed.BytesTransferred, TotalBytes: parsed.TotalBytes, Percent: parsed.Percent, UpdatedAt: time.Now()}
+	job.UpdatedAt = time.Now()
+	_ = w.store.Save(job)
 }
 
 func (w *logWriter) Write(p []byte) (int, error) {

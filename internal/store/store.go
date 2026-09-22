@@ -43,6 +43,16 @@ type Job struct {
 	CreatedAt     time.Time             `json:"created_at"`
 	UpdatedAt     time.Time             `json:"updated_at"`
 	LogTruncated  bool                  `json:"log_truncated,omitempty"`
+	Progress      *Progress             `json:"progress,omitempty"`
+}
+
+type Progress struct {
+	BytesTransferred int64     `json:"bytes_transferred"`
+	TotalBytes       int64     `json:"total_bytes,omitempty"`
+	Percent          float64   `json:"percent,omitempty"`
+	CurrentFile      string    `json:"current_file,omitempty"`
+	FilesTransferred int64     `json:"files_transferred,omitempty"`
+	UpdatedAt        time.Time `json:"updated_at"`
 }
 
 type Event struct {

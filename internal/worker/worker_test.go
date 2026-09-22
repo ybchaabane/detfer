@@ -2,6 +2,8 @@ package worker
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"remote-xfer/internal/model"
 	"remote-xfer/internal/protocol"
 	"remote-xfer/internal/store"
@@ -28,5 +30,34 @@ func TestTransitionPersistsState(t *testing.T) {
 	got, _ := s.Get(id)
 	if got.State != store.Authenticating {
 		t.Fatalf("state=%s", got.State)
+	}
+}
+
+func TestRunPersistsCompletionAndLogs(t *testing.T) {
+	bin := t.TempDir()
+	script := filepath.Join(bin, "rsync")
+	if err := os.WriteFile(script, []byte("#!/bin/sh\necho transfer-output\nexit 0\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	oldPath := os.Getenv("PATH")
+	defer os.Setenv("PATH", oldPath)
+	os.Setenv("PATH", bin+string(os.PathListSeparator)+oldPath)
+	s := store.New(t.TempDir())
+	id, _ := store.NewID("gamma")
+	now := time.Now()
+	job := store.Job{ID: id, State: store.Submitted, Spec: protocol.TransferSpec{Engine: "rsync", Source: "alpha:/source", Destination: "/destination", ManagedConfig: "/home/u/config"}, CreatedAt: now, UpdatedAt: now}
+	if err := s.Create(job); err != nil {
+		t.Fatal(err)
+	}
+	if err := (&Service{Store: s}).Run(context.Background(), id); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.Get(id)
+	if err != nil || got.State != store.Completed {
+		t.Fatalf("job=%+v err=%v", got, err)
+	}
+	data, _, err := s.ReadLog(id, "stdout", 0, 1024)
+	if err != nil || string(data) != "transfer-output\n" {
+		t.Fatalf("log=%q err=%v", data, err)
 	}
 }

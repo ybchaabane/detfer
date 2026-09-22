@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"remote-xfer/internal/model"
 )
 
 const Major = 1
@@ -42,6 +43,25 @@ type TransferResult struct {
 	ExitCode int    `json:"exit_code"`
 	Stdout   string `json:"stdout,omitempty"`
 	Stderr   string `json:"stderr,omitempty"`
+}
+
+type JobSubmit struct {
+	Executor      string       `json:"executor"`
+	Route         model.Route  `json:"route"`
+	Spec          TransferSpec `json:"spec"`
+	WorkerVersion string       `json:"worker_version"`
+}
+
+type LogRead struct {
+	JobID  string `json:"job_id"`
+	Stream string `json:"stream"`
+	Offset int64  `json:"offset"`
+	Limit  int    `json:"limit"`
+}
+type LogChunk struct {
+	Data       string `json:"data"`
+	NextOffset int64  `json:"next_offset"`
+	EOF        bool   `json:"eof"`
 }
 
 func Write(w io.Writer, value any) error {

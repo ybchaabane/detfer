@@ -21,6 +21,8 @@ import (
 	"remote-xfer/internal/planner"
 	"remote-xfer/internal/process"
 	"remote-xfer/internal/protocol"
+	"remote-xfer/internal/store"
+	"remote-xfer/internal/worker"
 )
 
 const version = "0.1.0-dev"
@@ -30,8 +32,26 @@ func main() {
 		usage()
 		return
 	}
-	if len(os.Args) == 3 && os.Args[1] == "agent" && os.Args[2] == "rpc" {
-		if err := (agent.Server{Version: version}).Serve(os.Stdin, os.Stdout); err != nil {
+	if len(os.Args) >= 3 && os.Args[1] == "agent" && os.Args[2] == "rpc" {
+		executor := "remote"
+		if len(os.Args) == 5 && os.Args[3] == "--executor" {
+			executor = os.Args[4]
+		}
+		home, err := os.UserHomeDir()
+		if err != nil {
+			fatal(err)
+		}
+		if err := (agent.Server{Version: version, Store: store.New(filepath.Join(home, ".local/state/ssh-xfer/jobs")), Executor: executor}).Serve(os.Stdin, os.Stdout); err != nil {
+			fatal(err)
+		}
+		return
+	}
+	if len(os.Args) == 3 && os.Args[1] == "worker" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			fatal(err)
+		}
+		if err := (worker.Service{Store: store.New(filepath.Join(home, ".local/state/ssh-xfer/jobs"))}).Run(context.Background(), os.Args[2]); err != nil {
 			fatal(err)
 		}
 		return

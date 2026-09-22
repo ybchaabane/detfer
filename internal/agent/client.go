@@ -28,7 +28,7 @@ func (c Client) Call(ctx context.Context, node model.Node, request protocol.Requ
 	if err != nil {
 		return protocol.Response{}, err
 	}
-	command := endpoint.Command(node, c.AgentPath, "agent", "rpc")
+	command := endpoint.Command(node, c.AgentPath, "agent", "rpc", "--executor", node.Name)
 	command.Stdin = append(data, '\n')
 	result, err := c.Runner.Run(ctx, command)
 	if err != nil {

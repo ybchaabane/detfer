@@ -4,9 +4,12 @@ import (
 	"context"
 	"fmt"
 	"os/exec"
+	"strings"
 	"time"
 
 	"remote-xfer/internal/engine/rsync"
+	"remote-xfer/internal/pathenv"
+	"remote-xfer/internal/protocol"
 	"remote-xfer/internal/store"
 )
 
@@ -24,7 +27,14 @@ func (s Service) Run(ctx context.Context, id string) error {
 	if err := s.transition(job, store.Running, "rsync started"); err != nil {
 		return err
 	}
-	cmd := rsync.RemotePull(job.Spec.ManagedConfig, job.Spec.Source, job.Spec.Destination).Exec(ctx)
+	source, destination, err := resolvePaths(job.Spec)
+	if err != nil {
+		job.Error = err.Error()
+		job.UpdatedAt = time.Now()
+		_ = s.Store.Save(job)
+		return s.transition(job, store.Failed, "configured path expansion failed")
+	}
+	cmd := rsync.RemotePull(job.Spec.ManagedConfig, source, destination).Exec(ctx)
 	cmd.Stdout = &logWriter{store: s.Store, id: id, stream: "stdout"}
 	cmd.Stderr = &logWriter{store: s.Store, id: id, stream: "stderr"}
 	err = cmd.Run()
@@ -54,6 +64,28 @@ func (s Service) Run(ctx context.Context, id string) error {
 		return s.transition(job, store.AuthRequired, "authentication is required before retry")
 	}
 	return s.transition(job, store.Failed, fmt.Sprintf("rsync exited with code %d", exitCode))
+}
+
+func resolvePaths(spec protocol.TransferSpec) (string, string, error) {
+	if spec.SourceRoot == "" && spec.DestinationRoot == "" {
+		return spec.Source, spec.Destination, nil
+	}
+	if spec.SourceRoot == "" || spec.SourcePath == "" || spec.DestinationRoot == "" || spec.DestinationPath == "" {
+		return "", "", fmt.Errorf("transfer path metadata is incomplete")
+	}
+	sourceRoot, err := pathenv.Expand(spec.SourceRoot)
+	if err != nil {
+		return "", "", fmt.Errorf("source root: %w", err)
+	}
+	destinationRoot, err := pathenv.Expand(spec.DestinationRoot)
+	if err != nil {
+		return "", "", fmt.Errorf("destination root: %w", err)
+	}
+	source := sourceRoot + "/" + spec.SourcePath
+	if p := strings.IndexByte(spec.Source, ':'); p > 0 {
+		source = spec.Source[:p] + ":" + source
+	}
+	return source, destinationRoot + "/" + spec.DestinationPath, nil
 }
 
 func (s Service) transition(job store.Job, to store.State, message string) error {

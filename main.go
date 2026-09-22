@@ -21,6 +21,7 @@ import (
 	"remote-xfer/internal/config"
 	"remote-xfer/internal/endpoint"
 	"remote-xfer/internal/model"
+	"remote-xfer/internal/pathenv"
 	"remote-xfer/internal/planner"
 	"remote-xfer/internal/process"
 	"remote-xfer/internal/protocol"
@@ -323,10 +324,14 @@ func submitJob(ctx context.Context, c config.Config, source, destination string)
 		return agent.Client{}, model.Node{}, store.Job{}, err
 	}
 	spec := protocol.TransferSpec{
-		Engine:        route.Engine,
-		Source:        sourceLoc.Node + ":" + sourcePath,
-		Destination:   destinationPath,
-		ManagedConfig: path.Join(home, ".config/ssh-xfer/ssh/config"),
+		Engine:          route.Engine,
+		Source:          sourceLoc.Node + ":" + sourcePath,
+		Destination:     destinationPath,
+		ManagedConfig:   path.Join(home, ".config/ssh-xfer/ssh/config"),
+		SourceRoot:      sourceLoc.Root,
+		SourcePath:      route.Source.Path,
+		DestinationRoot: destLoc.Root,
+		DestinationPath: route.Destination.Path,
 	}
 	client := agent.Client{Runner: process.OSRunner{}, AgentPath: path.Join(home, ".local/bin/ssh-xfer")}
 	request := protocol.Request{
@@ -617,7 +622,7 @@ func remoteHome(ctx context.Context, node model.Node) (string, error) {
 }
 
 func rootedPath(root, relative string) (string, error) {
-	if !strings.HasPrefix(root, "/") {
+	if !pathenv.ValidRoot(root) {
 		return "", fmt.Errorf("location root must be absolute: %q", root)
 	}
 	if relative == "" || strings.Contains(relative, "\x00") {

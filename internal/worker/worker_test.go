@@ -61,3 +61,37 @@ func TestRunPersistsCompletionAndLogs(t *testing.T) {
 		t.Fatalf("log=%q err=%v", data, err)
 	}
 }
+
+func TestResolvePathsExpandsExecutorEnvironment(t *testing.T) {
+	t.Setenv("PROJECT", "/project/example")
+	source, destination, err := resolvePaths(protocol.TransferSpec{
+		Source:          "alpha:$PROJECT/source",
+		Destination:     "$WORK/result",
+		SourceRoot:      "$PROJECT",
+		SourcePath:      "source",
+		DestinationRoot: "${WORK}",
+		DestinationPath: "result",
+	})
+	if err == nil {
+		t.Fatal("expected missing WORK error")
+	}
+	if source != "" || destination != "" {
+		t.Fatalf("failed resolution returned paths %q and %q", source, destination)
+	}
+
+	t.Setenv("WORK", "/work/example")
+	source, destination, err = resolvePaths(protocol.TransferSpec{
+		Source:          "alpha:$PROJECT/source",
+		Destination:     "$WORK/result",
+		SourceRoot:      "$PROJECT",
+		SourcePath:      "source",
+		DestinationRoot: "${WORK}",
+		DestinationPath: "result",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if source != "alpha:/project/example/source" || destination != "/work/example/result" {
+		t.Fatalf("resolved paths = %q and %q", source, destination)
+	}
+}

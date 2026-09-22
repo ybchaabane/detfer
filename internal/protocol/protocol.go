@@ -33,10 +33,14 @@ type Handshake struct {
 }
 
 type TransferSpec struct {
-	Engine        string `json:"engine"`
-	Source        string `json:"source"`
-	Destination   string `json:"destination"`
-	ManagedConfig string `json:"managed_config"`
+	Engine          string `json:"engine"`
+	Source          string `json:"source"`
+	Destination     string `json:"destination"`
+	ManagedConfig   string `json:"managed_config"`
+	SourceRoot      string `json:"source_root,omitempty"`
+	SourcePath      string `json:"source_path,omitempty"`
+	DestinationRoot string `json:"destination_root,omitempty"`
+	DestinationPath string `json:"destination_path,omitempty"`
 }
 
 type TransferResult struct {

@@ -19,3 +19,7 @@ root = "/project/example"
 type = "filesystem"
 node = "alpha"
 root = "/mnt/lustre/example"
+
+# HPC environment variables are expanded on the executor, not the controller.
+# root = "$PROJECT/example"
+# root = "${WORK}/ssh-xfer"

@@ -278,39 +278,9 @@ func runCopy(args []string) {
 		fatal(errors.New("cp requires SRC and DST"))
 	}
 	c := loadConfig()
-	route, err := planner.Plan(c, fs.Arg(0), fs.Arg(1))
+	client, executor, job, err := submitJob(context.Background(), c, fs.Arg(0), fs.Arg(1))
 	if err != nil {
 		fatal(err)
-	}
-	if route.Direction != model.Pull {
-		fatal(errors.New("initial foreground transfer supports remote source to executor destination only"))
-	}
-	sourceLoc := c.Locations[route.Source.Location]
-	destLoc := c.Locations[route.Destination.Location]
-	executor := c.Nodes[route.Executor]
-	sourcePath, err := rootedPath(sourceLoc.Root, route.Source.Path)
-	if err != nil {
-		fatal(err)
-	}
-	destination, err := rootedPath(destLoc.Root, route.Destination.Path)
-	if err != nil {
-		fatal(err)
-	}
-	home, err := remoteHome(context.Background(), executor)
-	if err != nil {
-		fatal(err)
-	}
-	spec := protocol.TransferSpec{Engine: route.Engine, Source: sourceLoc.Node + ":" + sourcePath, Destination: destination, ManagedConfig: path.Join(home, ".config/ssh-xfer/ssh/config")}
-	request := protocol.Request{RequestID: fmt.Sprintf("%d", time.Now().UnixNano()), Method: "job.submit", Params: spec}
-	client := agent.Client{Runner: process.OSRunner{}, AgentPath: path.Join(home, ".local/bin/ssh-xfer")}
-	request.Params = protocol.JobSubmit{Executor: route.Executor, Route: route, Spec: spec, WorkerVersion: version}
-	response, err := client.Call(context.Background(), executor, request)
-	if err != nil {
-		fatal(err)
-	}
-	var job store.Job
-	if err := json.Unmarshal(response.Result, &job); err != nil {
-		fatal(fmt.Errorf("decode job: %w", err))
 	}
 	if *jsonOut {
 		if *foreground {
@@ -327,6 +297,57 @@ func runCopy(args []string) {
 	if job.State != store.Completed {
 		os.Exit(1)
 	}
+}
+
+func submitJob(ctx context.Context, c config.Config, source, destination string) (agent.Client, model.Node, store.Job, error) {
+	route, err := planner.Plan(c, source, destination)
+	if err != nil {
+		return agent.Client{}, model.Node{}, store.Job{}, err
+	}
+	if route.Direction != model.Pull {
+		return agent.Client{}, model.Node{}, store.Job{}, errors.New("initial transfer supports remote source to executor destination only")
+	}
+	sourceLoc := c.Locations[route.Source.Location]
+	destLoc := c.Locations[route.Destination.Location]
+	executor := c.Nodes[route.Executor]
+	sourcePath, err := rootedPath(sourceLoc.Root, route.Source.Path)
+	if err != nil {
+		return agent.Client{}, model.Node{}, store.Job{}, err
+	}
+	destinationPath, err := rootedPath(destLoc.Root, route.Destination.Path)
+	if err != nil {
+		return agent.Client{}, model.Node{}, store.Job{}, err
+	}
+	home, err := remoteHome(ctx, executor)
+	if err != nil {
+		return agent.Client{}, model.Node{}, store.Job{}, err
+	}
+	spec := protocol.TransferSpec{
+		Engine:        route.Engine,
+		Source:        sourceLoc.Node + ":" + sourcePath,
+		Destination:   destinationPath,
+		ManagedConfig: path.Join(home, ".config/ssh-xfer/ssh/config"),
+	}
+	client := agent.Client{Runner: process.OSRunner{}, AgentPath: path.Join(home, ".local/bin/ssh-xfer")}
+	request := protocol.Request{
+		RequestID: fmt.Sprintf("%d", time.Now().UnixNano()),
+		Method:    "job.submit",
+		Params: protocol.JobSubmit{
+			Executor:      route.Executor,
+			Route:         route,
+			Spec:          spec,
+			WorkerVersion: version,
+		},
+	}
+	response, err := client.Call(ctx, executor, request)
+	if err != nil {
+		return agent.Client{}, model.Node{}, store.Job{}, err
+	}
+	var job store.Job
+	if err := json.Unmarshal(response.Result, &job); err != nil {
+		return agent.Client{}, model.Node{}, store.Job{}, fmt.Errorf("decode job: %w", err)
+	}
+	return client, executor, job, nil
 }
 
 func runJobs(args []string) {
@@ -392,7 +413,12 @@ func runTUI(args []string) {
 	if err != nil {
 		fatal(err)
 	}
-	if _, err := tea.NewProgram(tui.New(tui.RemoteBackend{Client: client, Node: node})).Run(); err != nil {
+	backend := tui.RemoteBackend{Client: client, Node: node}
+	submitter := tui.SubmitterFunc(func(ctx context.Context, source, destination string) (store.Job, error) {
+		_, _, job, err := submitJob(ctx, c, source, destination)
+		return job, err
+	})
+	if _, err := tea.NewProgram(tui.NewWithSubmitter(backend, submitter)).Run(); err != nil {
 		fatal(err)
 	}
 }

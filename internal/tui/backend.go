@@ -18,6 +18,14 @@ type Backend interface {
 	Retry(context.Context, string) (store.Job, error)
 	Logs(context.Context, string) (string, error)
 }
+type Submitter interface {
+	Submit(context.Context, string, string) (store.Job, error)
+}
+type SubmitterFunc func(context.Context, string, string) (store.Job, error)
+
+func (f SubmitterFunc) Submit(ctx context.Context, source, destination string) (store.Job, error) {
+	return f(ctx, source, destination)
+}
 
 type RemoteBackend struct {
 	Client agent.Client

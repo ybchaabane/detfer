@@ -81,7 +81,7 @@ func loadConfig() config.Config {
 func runEndpoints(args []string) {
 	fs := flag.NewFlagSet("endpoints", flag.ExitOnError)
 	jsonOut := fs.Bool("json", false, "emit JSON")
-	_ = fs.Parse(args)
+	_ = fs.Parse(flagsFirst(args))
 	c := loadConfig()
 	if *jsonOut {
 		emit(c)
@@ -101,7 +101,7 @@ func runEndpoints(args []string) {
 func runPlan(args []string) {
 	fs := flag.NewFlagSet("plan", flag.ExitOnError)
 	jsonOut := fs.Bool("json", false, "emit JSON")
-	_ = fs.Parse(args)
+	_ = fs.Parse(flagsFirst(args))
 	if fs.NArg() != 2 {
 		fatal(errors.New("plan requires SRC and DST"))
 	}
@@ -161,7 +161,7 @@ func runSetup(args []string) {
 	fs := flag.NewFlagSet("setup", flag.ExitOnError)
 	targetsArg := fs.String("targets", "", "comma-separated second-hop target nodes")
 	binary := fs.String("binary", "", "controller binary to upload")
-	_ = fs.Parse(args)
+	_ = fs.Parse(flagsFirst(args, "--targets", "--binary"))
 	if fs.NArg() != 1 {
 		fatal(errors.New("setup requires an executor node"))
 	}
@@ -189,7 +189,7 @@ func runSetup(args []string) {
 func runDoctor(args []string) {
 	fs := flag.NewFlagSet("doctor", flag.ExitOnError)
 	targetsArg := fs.String("targets", "", "comma-separated second-hop target nodes")
-	_ = fs.Parse(args)
+	_ = fs.Parse(flagsFirst(args, "--targets"))
 	if fs.NArg() != 1 {
 		fatal(errors.New("doctor requires an executor node"))
 	}
@@ -234,7 +234,7 @@ func localAgentCheck() error {
 func runCopy(args []string) {
 	fs := flag.NewFlagSet("cp", flag.ExitOnError)
 	jsonOut := fs.Bool("json", false, "emit JSON")
-	_ = fs.Parse(args)
+	_ = fs.Parse(flagsFirst(args))
 	if fs.NArg() != 2 {
 		fatal(errors.New("cp requires SRC and DST"))
 	}
@@ -319,4 +319,29 @@ func rootedPath(root, relative string) (string, error) {
 		}
 	}
 	return path.Join(root, relative), nil
+}
+
+func flagsFirst(args []string, valueFlags ...string) []string {
+	values := map[string]bool{}
+	for _, flagName := range valueFlags {
+		values[flagName] = true
+	}
+	var flags, positional []string
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		if !strings.HasPrefix(arg, "-") {
+			positional = append(positional, arg)
+			continue
+		}
+		flags = append(flags, arg)
+		name := arg
+		if p := strings.IndexByte(name, '='); p >= 0 {
+			name = name[:p]
+		}
+		if values[name] && !strings.ContainsRune(arg, '=') && i+1 < len(args) {
+			i++
+			flags = append(flags, args[i])
+		}
+	}
+	return append(flags, positional...)
 }

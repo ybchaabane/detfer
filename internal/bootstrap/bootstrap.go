@@ -55,10 +55,8 @@ func (s Service) Setup(ctx context.Context, executor model.Node, targets []Targe
 	if err := s.installAt(ctx, executor, versioned, current); err != nil {
 		return err
 	}
-	for _, target := range targets {
-		if err := s.configureTarget(ctx, executor, home, target); err != nil {
-			return err
-		}
+	if err := s.configureTargets(ctx, executor, home, targets); err != nil {
+		return err
 	}
 	if failures := s.Doctor(ctx, executor, targets); len(failures) > 0 {
 		messages := make([]string, 0, len(failures))
@@ -105,7 +103,7 @@ func (s Service) Doctor(ctx context.Context, executor model.Node, targets []Targ
 			failures = append(failures, err)
 			continue
 		}
-		if _, err := s.Runner.Run(ctx, endpoint.BatchCommand(target.Node, managed, target.Node.Name, "true")); err != nil {
+		if _, err := s.Runner.Run(ctx, endpoint.Command(executor, "ssh", "-T", "-F", managed, "-o", "BatchMode=yes", target.Node.Name, "true")); err != nil {
 			failures = append(failures, fmt.Errorf("%s second-hop authentication: %w", target.Node.Name, err))
 		}
 	}
@@ -159,29 +157,33 @@ func (s Service) installAt(ctx context.Context, node model.Node, versioned, curr
 		return fmt.Errorf("upload runtime: %w", err)
 	}
 	command := "mkdir -p -- " + shellQuote(filepath.Dir(versioned)) + " && chmod 700 -- " + shellQuote(tmp) + " && " + shellQuote(tmp) + " version --json && mv -f -- " + shellQuote(tmp) + " " + shellQuote(versioned) + " && ln -sfn -- " + shellQuote(versioned) + " " + shellQuote(current)
-	if _, err := s.Runner.Run(ctx, endpoint.Command(node, "sh", "-c", command)); err != nil {
+	if _, err := s.Runner.Run(ctx, endpoint.Command(node, "sh", "-c", shellQuote(command))); err != nil {
 		return fmt.Errorf("validate and activate runtime: %w", err)
 	}
 	return nil
 }
 
-func (s Service) configureTarget(ctx context.Context, executor model.Node, home string, target Target) error {
-	if err := sshconfig.ValidatePublicKeyPath(target.Node.PublicKey); err != nil {
-		return err
-	}
-	if !safeAlias(target.Node.Name) {
-		return fmt.Errorf("unsafe target alias %q", target.Node.Name)
-	}
+func (s Service) configureTargets(ctx context.Context, executor model.Node, home string, targets []Target) error {
 	managedDir := filepath.Join(home, ".config/ssh-xfer/ssh")
-	config, err := sshconfig.Render([]sshconfig.Host{sshconfig.FromNode(target.Node, target.Config.HostName, target.Config.User, target.Config.Port)}, managedDir)
-	if err != nil {
-		return err
-	}
 	if _, err := s.Runner.Run(ctx, endpoint.Command(executor, "mkdir", "-p", filepath.Join(managedDir, "keys"))); err != nil {
 		return fmt.Errorf("create managed SSH directory: %w", err)
 	}
-	if err := s.copy(ctx, target.Node.PublicKey, executor.SSH+":"+managedDir+"/keys/"+filepath.Base(target.Node.PublicKey)); err != nil {
-		return fmt.Errorf("upload %s public key: %w", target.Node.Name, err)
+	hosts := make([]sshconfig.Host, 0, len(targets))
+	for _, target := range targets {
+		if err := sshconfig.ValidatePublicKeyPath(target.Node.PublicKey); err != nil {
+			return err
+		}
+		if !safeAlias(target.Node.Name) {
+			return fmt.Errorf("unsafe target alias %q", target.Node.Name)
+		}
+		if err := s.copy(ctx, target.Node.PublicKey, executor.SSH+":"+managedDir+"/keys/"+filepath.Base(target.Node.PublicKey)); err != nil {
+			return fmt.Errorf("upload %s public key: %w", target.Node.Name, err)
+		}
+		hosts = append(hosts, sshconfig.FromNode(target.Node, target.Config.HostName, target.Config.User, target.Config.Port))
+	}
+	config, err := sshconfig.Render(hosts, managedDir)
+	if err != nil {
+		return err
 	}
 	tmp, err := os.CreateTemp("", "ssh-xfer-ssh-config-")
 	if err != nil {
@@ -210,7 +212,10 @@ func (s Service) configureTarget(ctx context.Context, executor model.Node, home 
 }
 
 func (s Service) copy(ctx context.Context, local, remote string) error {
-	_, err := s.Runner.Run(ctx, process.Command{Program: "scp", Args: []string{"--", local, remote}})
+	if local == "" || strings.HasPrefix(local, "-") {
+		return fmt.Errorf("unsafe local upload path %q", local)
+	}
+	_, err := s.Runner.Run(ctx, process.Command{Program: "scp", Args: []string{local, remote}})
 	return err
 }
 func safeAlias(s string) bool    { return s != "" && !strings.ContainsAny(s, " \t\r\n;|&$`'\"") }

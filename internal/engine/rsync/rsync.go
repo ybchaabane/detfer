@@ -2,11 +2,32 @@ package rsync
 
 import "remote-xfer/internal/process"
 
+type Options struct {
+	DryRun   bool
+	Contents bool
+	Progress bool
+}
+
 // Command builds argv only; paths never pass through a shell.
 func Command(source, destination string) process.Command {
 	return process.Command{Program: "rsync", Args: []string{"--archive", "--partial", "--protect-args", "--", source, destination}}
 }
 
 func RemotePull(managedConfig, source, destination string) process.Command {
-	return process.Command{Program: "rsync", Args: []string{"--archive", "--partial", "--protect-args", "-e", "ssh -F " + managedConfig, "--", source, destination}}
+	return RemotePullWithOptions(managedConfig, source, destination, Options{})
+}
+
+func RemotePullWithOptions(managedConfig, source, destination string, options Options) process.Command {
+	if options.Contents && source[len(source)-1] != '/' {
+		source += "/"
+	}
+	args := []string{"--archive", "--partial", "--protect-args"}
+	if options.DryRun {
+		args = append(args, "--dry-run")
+	}
+	if options.Progress {
+		args = append(args, "--info=progress2")
+	}
+	args = append(args, "-e", "ssh -F "+managedConfig, "--", source, destination)
+	return process.Command{Program: "rsync", Args: args}
 }

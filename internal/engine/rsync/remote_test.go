@@ -8,3 +8,16 @@ func TestRemotePullKeepsPathsOutOfSSHOption(t *testing.T) {
 		t.Fatalf("unexpected command: %#v", c)
 	}
 }
+
+func TestRemotePullOptions(t *testing.T) {
+	c := RemotePullWithOptions("/home/u/config", "alpha:/data", "/project", Options{DryRun: true, Contents: true, Progress: true})
+	want := []string{"--archive", "--partial", "--protect-args", "--dry-run", "--info=progress2", "-e", "ssh -F /home/u/config", "--", "alpha:/data/", "/project"}
+	if len(c.Args) != len(want) {
+		t.Fatalf("args = %#v, want %#v", c.Args, want)
+	}
+	for i := range want {
+		if c.Args[i] != want[i] {
+			t.Fatalf("args[%d] = %q, want %q", i, c.Args[i], want[i])
+		}
+	}
+}

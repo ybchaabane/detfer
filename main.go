@@ -274,12 +274,31 @@ func runCopy(args []string) {
 	fs := flag.NewFlagSet("cp", flag.ExitOnError)
 	jsonOut := fs.Bool("json", false, "emit JSON")
 	foreground := fs.Bool("foreground", false, "wait for completion")
+	dryRun := fs.Bool("dry-run", false, "preview the transfer without creating a job")
+	overwrite := fs.Bool("overwrite", false, "allow an existing destination")
+	contents := fs.Bool("contents", false, "copy directory contents instead of the directory itself")
 	_ = fs.Parse(flagsFirst(args))
 	if fs.NArg() != 2 {
 		fatal(errors.New("cp requires SRC and DST"))
 	}
 	c := loadConfig()
-	client, executor, job, err := submitJob(context.Background(), c, fs.Arg(0), fs.Arg(1))
+	options := protocol.TransferSpec{DryRun: *dryRun, Overwrite: *overwrite, Contents: *contents}
+	if *dryRun {
+		preview, err := previewTransfer(context.Background(), c, fs.Arg(0), fs.Arg(1), options)
+		if err != nil {
+			fatal(err)
+		}
+		if *jsonOut {
+			emit(preview)
+		} else {
+			printPreview(preview)
+		}
+		if preview.ExitCode != 0 {
+			os.Exit(1)
+		}
+		return
+	}
+	client, executor, job, err := submitJob(context.Background(), c, fs.Arg(0), fs.Arg(1), options)
 	if err != nil {
 		fatal(err)
 	}
@@ -300,40 +319,11 @@ func runCopy(args []string) {
 	}
 }
 
-func submitJob(ctx context.Context, c config.Config, source, destination string) (agent.Client, model.Node, store.Job, error) {
-	route, err := planner.Plan(c, source, destination)
+func submitJob(ctx context.Context, c config.Config, source, destination string, options protocol.TransferSpec) (agent.Client, model.Node, store.Job, error) {
+	client, executor, route, spec, err := buildTransfer(ctx, c, source, destination, options)
 	if err != nil {
 		return agent.Client{}, model.Node{}, store.Job{}, err
 	}
-	if route.Direction != model.Pull {
-		return agent.Client{}, model.Node{}, store.Job{}, errors.New("initial transfer supports remote source to executor destination only")
-	}
-	sourceLoc := c.Locations[route.Source.Location]
-	destLoc := c.Locations[route.Destination.Location]
-	executor := c.Nodes[route.Executor]
-	sourcePath, err := rootedPath(sourceLoc.Root, route.Source.Path)
-	if err != nil {
-		return agent.Client{}, model.Node{}, store.Job{}, err
-	}
-	destinationPath, err := rootedPath(destLoc.Root, route.Destination.Path)
-	if err != nil {
-		return agent.Client{}, model.Node{}, store.Job{}, err
-	}
-	home, err := remoteHome(ctx, executor)
-	if err != nil {
-		return agent.Client{}, model.Node{}, store.Job{}, err
-	}
-	spec := protocol.TransferSpec{
-		Engine:          route.Engine,
-		Source:          sourceLoc.Node + ":" + sourcePath,
-		Destination:     destinationPath,
-		ManagedConfig:   path.Join(home, ".config/ssh-xfer/ssh/config"),
-		SourceRoot:      sourceLoc.Root,
-		SourcePath:      route.Source.Path,
-		DestinationRoot: destLoc.Root,
-		DestinationPath: route.Destination.Path,
-	}
-	client := agent.Client{Runner: process.OSRunner{}, AgentPath: path.Join(home, ".local/bin/ssh-xfer")}
 	request := protocol.Request{
 		RequestID: fmt.Sprintf("%d", time.Now().UnixNano()),
 		Method:    "job.submit",
@@ -353,6 +343,71 @@ func submitJob(ctx context.Context, c config.Config, source, destination string)
 		return agent.Client{}, model.Node{}, store.Job{}, fmt.Errorf("decode job: %w", err)
 	}
 	return client, executor, job, nil
+}
+
+func previewTransfer(ctx context.Context, c config.Config, source, destination string, options protocol.TransferSpec) (protocol.TransferPreview, error) {
+	client, executor, route, spec, err := buildTransfer(ctx, c, source, destination, options)
+	if err != nil {
+		return protocol.TransferPreview{}, err
+	}
+	response, err := client.Call(ctx, executor, protocol.Request{
+		RequestID: fmt.Sprintf("%d", time.Now().UnixNano()),
+		Method:    "transfer.preview",
+		Params:    protocol.TransferPreviewRequest{Executor: route.Executor, Route: route, Spec: spec},
+	})
+	if err != nil {
+		return protocol.TransferPreview{}, err
+	}
+	var preview protocol.TransferPreview
+	if err := json.Unmarshal(response.Result, &preview); err != nil {
+		return protocol.TransferPreview{}, fmt.Errorf("decode transfer preview: %w", err)
+	}
+	return preview, nil
+}
+
+func buildTransfer(ctx context.Context, c config.Config, source, destination string, options protocol.TransferSpec) (agent.Client, model.Node, model.Route, protocol.TransferSpec, error) {
+	route, err := planner.Plan(c, source, destination)
+	if err != nil {
+		return agent.Client{}, model.Node{}, model.Route{}, protocol.TransferSpec{}, err
+	}
+	if route.Direction != model.Pull {
+		return agent.Client{}, model.Node{}, model.Route{}, protocol.TransferSpec{}, errors.New("initial transfer supports remote source to executor destination only")
+	}
+	sourceLoc := c.Locations[route.Source.Location]
+	destLoc := c.Locations[route.Destination.Location]
+	executor := c.Nodes[route.Executor]
+	sourcePath, err := rootedPath(sourceLoc.Root, route.Source.Path)
+	if err != nil {
+		return agent.Client{}, model.Node{}, model.Route{}, protocol.TransferSpec{}, err
+	}
+	destinationPath, err := rootedPath(destLoc.Root, route.Destination.Path)
+	if err != nil {
+		return agent.Client{}, model.Node{}, model.Route{}, protocol.TransferSpec{}, err
+	}
+	home, err := remoteHome(ctx, executor)
+	if err != nil {
+		return agent.Client{}, model.Node{}, model.Route{}, protocol.TransferSpec{}, err
+	}
+	options.Engine = route.Engine
+	options.Source = sourceLoc.Node + ":" + sourcePath
+	options.Destination = destinationPath
+	options.ManagedConfig = path.Join(home, ".config/ssh-xfer/ssh/config")
+	options.SourceRoot = sourceLoc.Root
+	options.SourcePath = route.Source.Path
+	options.DestinationRoot = destLoc.Root
+	options.DestinationPath = route.Destination.Path
+	client := agent.Client{Runner: process.OSRunner{}, AgentPath: path.Join(home, ".local/bin/ssh-xfer")}
+	return client, executor, route, options, nil
+}
+
+func printPreview(preview protocol.TransferPreview) {
+	fmt.Printf("Source:      %s\nDestination: %s\nExists:      %t\nExit code:   %d\n", preview.Source, preview.Destination, preview.DestinationExists, preview.ExitCode)
+	if preview.Stdout != "" {
+		fmt.Printf("\n%s", preview.Stdout)
+	}
+	if preview.Stderr != "" {
+		fmt.Fprintf(os.Stderr, "\n%s", preview.Stderr)
+	}
 }
 
 func runJobs(args []string) {
@@ -420,7 +475,7 @@ func runTUI(args []string) {
 	}
 	backend := tui.RemoteBackend{Client: client, Node: node}
 	submitter := tui.SubmitterFunc(func(ctx context.Context, source, destination string) (store.Job, error) {
-		_, _, job, err := submitJob(ctx, c, source, destination)
+		_, _, job, err := submitJob(ctx, c, source, destination, protocol.TransferSpec{})
 		return job, err
 	})
 	if _, err := tea.NewProgram(tui.NewWithSubmitter(backend, submitter)).Run(); err != nil {

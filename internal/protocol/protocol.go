@@ -37,10 +37,22 @@ type TransferSpec struct {
 	Source          string `json:"source"`
 	Destination     string `json:"destination"`
 	ManagedConfig   string `json:"managed_config"`
+	DryRun          bool   `json:"dry_run,omitempty"`
+	Overwrite       bool   `json:"overwrite,omitempty"`
+	Contents        bool   `json:"contents,omitempty"`
 	SourceRoot      string `json:"source_root,omitempty"`
 	SourcePath      string `json:"source_path,omitempty"`
 	DestinationRoot string `json:"destination_root,omitempty"`
 	DestinationPath string `json:"destination_path,omitempty"`
+}
+
+type TransferPreview struct {
+	Source            string `json:"source"`
+	Destination       string `json:"destination"`
+	DestinationExists bool   `json:"destination_exists"`
+	ExitCode          int    `json:"exit_code"`
+	Stdout            string `json:"stdout,omitempty"`
+	Stderr            string `json:"stderr,omitempty"`
 }
 
 type TransferResult struct {
@@ -54,6 +66,12 @@ type JobSubmit struct {
 	Route         model.Route  `json:"route"`
 	Spec          TransferSpec `json:"spec"`
 	WorkerVersion string       `json:"worker_version"`
+}
+
+type TransferPreviewRequest struct {
+	Executor string       `json:"executor"`
+	Route    model.Route  `json:"route"`
+	Spec     TransferSpec `json:"spec"`
 }
 
 type LogRead struct {

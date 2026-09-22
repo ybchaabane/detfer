@@ -9,6 +9,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -73,6 +74,18 @@ func main() {
 		runDoctor(os.Args[2:])
 	case "cp":
 		runCopy(os.Args[2:])
+	case "jobs":
+		runJobs(os.Args[2:])
+	case "status":
+		runStatus(os.Args[2:])
+	case "logs":
+		runLogs(os.Args[2:])
+	case "follow":
+		runFollow(os.Args[2:])
+	case "cancel":
+		runJobAction(os.Args[2:], "job.cancel")
+	case "retry":
+		runJobAction(os.Args[2:], "job.retry")
 	default:
 		fmt.Fprintf(os.Stderr, "unknown command %q\n", os.Args[1])
 		usage()
@@ -80,7 +93,7 @@ func main() {
 	}
 }
 func usage() {
-	fmt.Println("usage: ssh-xfer {version|endpoints|plan SRC DST|setup NODE --targets A,B --binary PATH|doctor NODE --targets A,B|cp SRC DST}")
+	fmt.Println("usage: ssh-xfer {version|endpoints|plan|setup|doctor|cp|jobs|status|logs|follow|cancel|retry}")
 }
 func configPath() string {
 	if p := os.Getenv("SSH_XFER_CONFIG"); p != "" {
@@ -254,6 +267,7 @@ func localAgentCheck() error {
 func runCopy(args []string) {
 	fs := flag.NewFlagSet("cp", flag.ExitOnError)
 	jsonOut := fs.Bool("json", false, "emit JSON")
+	foreground := fs.Bool("foreground", false, "wait for completion")
 	_ = fs.Parse(flagsFirst(args))
 	if fs.NArg() != 2 {
 		fatal(errors.New("cp requires SRC and DST"))
@@ -284,30 +298,247 @@ func runCopy(args []string) {
 	spec := protocol.TransferSpec{Engine: route.Engine, Source: sourceLoc.Node + ":" + sourcePath, Destination: destination, ManagedConfig: path.Join(home, ".config/ssh-xfer/ssh/config")}
 	request := protocol.Request{RequestID: fmt.Sprintf("%d", time.Now().UnixNano()), Method: "job.submit", Params: spec}
 	client := agent.Client{Runner: process.OSRunner{}, AgentPath: path.Join(home, ".local/bin/ssh-xfer")}
+	request.Params = protocol.JobSubmit{Executor: route.Executor, Route: route, Spec: spec, WorkerVersion: version}
 	response, err := client.Call(context.Background(), executor, request)
 	if err != nil {
 		fatal(err)
 	}
-	var transfer protocol.TransferResult
-	if err := json.Unmarshal(response.Result, &transfer); err != nil {
-		fatal(fmt.Errorf("decode transfer result: %w", err))
+	var job store.Job
+	if err := json.Unmarshal(response.Result, &job); err != nil {
+		fatal(fmt.Errorf("decode job: %w", err))
 	}
 	if *jsonOut {
-		emit(map[string]any{"route": route, "result": transfer})
-		if transfer.ExitCode != 0 {
-			os.Exit(1)
+		if *foreground {
+			job = waitJob(client, executor, job, true)
 		}
+		emit(job)
 		return
 	}
-	fmt.Printf("Executor: %s\nEngine: %s\nSource: %s\nDestination: %s\nExit code: %d\n", route.Executor, route.Engine, spec.Source, spec.Destination, transfer.ExitCode)
-	if transfer.Stdout != "" {
-		fmt.Print(transfer.Stdout)
+	if !*foreground {
+		fmt.Printf("%s\n", job.ID)
+		return
 	}
-	if transfer.Stderr != "" {
-		fmt.Fprint(os.Stderr, transfer.Stderr)
-	}
-	if transfer.ExitCode != 0 {
+	job = waitJob(client, executor, job, true)
+	if job.State != store.Completed {
 		os.Exit(1)
+	}
+}
+
+func runJobs(args []string) {
+	fs := flag.NewFlagSet("jobs", flag.ExitOnError)
+	jsonOut := fs.Bool("json", false, "emit JSON")
+	executorArg := fs.String("executor", "", "executor node")
+	_ = fs.Parse(flagsFirst(args, "--executor"))
+	c := loadConfig()
+	names := []string{}
+	if *executorArg != "" {
+		names = []string{*executorArg}
+	} else {
+		for name, node := range c.Nodes {
+			if node.ForwardAgent {
+				names = append(names, name)
+			}
+		}
+		sort.Strings(names)
+	}
+	if len(names) == 0 {
+		fatal(errors.New("no executor nodes configured"))
+	}
+	all := []store.Job{}
+	for _, name := range names {
+		jobs, err := remoteJobs(c, name)
+		if err != nil {
+			if !*jsonOut {
+				fmt.Fprintf(os.Stderr, "%s: %v\n", name, err)
+			}
+			continue
+		}
+		all = append(all, jobs...)
+	}
+	if *jsonOut {
+		emit(all)
+		return
+	}
+	for _, job := range all {
+		fmt.Printf("%-28s %-16s %s → %s\n", job.ID, job.State, job.Route.Source.Location, job.Route.Destination.Location)
+	}
+}
+
+func runStatus(args []string) {
+	fs := flag.NewFlagSet("status", flag.ExitOnError)
+	jsonOut := fs.Bool("json", false, "emit JSON")
+	_ = fs.Parse(flagsFirst(args))
+	if fs.NArg() != 1 {
+		fatal(errors.New("status requires JOB"))
+	}
+	c := loadConfig()
+	client, node := clientForJob(c, fs.Arg(0))
+	response, err := client.Call(context.Background(), node, protocol.Request{RequestID: fmt.Sprintf("%d", time.Now().UnixNano()), Method: "job.get", Params: map[string]string{"job_id": fs.Arg(0)}})
+	if err != nil {
+		fatal(err)
+	}
+	var job store.Job
+	if err := json.Unmarshal(response.Result, &job); err != nil {
+		fatal(err)
+	}
+	if *jsonOut {
+		emit(job)
+		return
+	}
+	printJob(job)
+}
+
+func runLogs(args []string) {
+	fs := flag.NewFlagSet("logs", flag.ExitOnError)
+	jsonOut := fs.Bool("json", false, "emit JSON")
+	stream := fs.String("stream", "stdout", "stdout or stderr")
+	offset := fs.Int64("offset", 0, "byte offset")
+	limit := fs.Int("limit", 64*1024, "maximum bytes")
+	_ = fs.Parse(flagsFirst(args, "--stream", "--offset", "--limit"))
+	if fs.NArg() != 1 {
+		fatal(errors.New("logs requires JOB"))
+	}
+	c := loadConfig()
+	client, node := clientForJob(c, fs.Arg(0))
+	chunk := readLog(client, node, fs.Arg(0), *stream, *offset, *limit)
+	if *jsonOut {
+		emit(chunk)
+		return
+	}
+	fmt.Print(chunk.Data)
+}
+
+/*
+func runFollow(args []string) { fs:=flag.NewFlagSet("follow",flag.ExitOnError);stream:=fs.String("stream","stdout","stdout or stderr");_=fs.Parse(flagsFirst(args,"--stream"));if fs.NArg()!=1{fatal(errors.New("follow requires JOB"))};c:=loadConfig();client,node:=clientForJob(c,fs.Arg(0));job:=store.Job{ID:fs.Arg(0)};var offset int64;for{response,err:=client.Call(context.Background(),node,protocol.Request{RequestID:fmt.Sprintf("%d",time.Now().UnixNano()),Method:"job.get",Params:map[string]string{"job_id":job.ID}});if err!=nil{fatal(err)};if err:=json.Unmarshal(response.Result,&job);err!=nil{fatal(err)};chunk:=readLog(client,node,job.ID,*stream,offset,64*1024);if chunk.Data!=""{fmt.Print(chunk.Data);offset=chunk.NextOffset};if terminal(job.State){break};time.Sleep(500*time.Millisecond}}
+
+func runJobAction(args []string,method string) {fs:=flag.NewFlagSet(method,flag.ExitOnError);jsonOut:=fs.Bool("json",false,"emit JSON");_=fs.Parse(flagsFirst(args));if fs.NArg()!=1{fatal(fmt.Errorf("%s requires JOB",method))};c:=loadConfig();client,node:=clientForJob(c,fs.Arg(0));response,err:=client.Call(context.Background(),node,protocol.Request{RequestID:fmt.Sprintf("%d",time.Now().UnixNano()),Method:method,Params:map[string]string{"job_id":fs.Arg(0)}});if err!=nil{fatal(err)};var job store.Job;if err:=json.Unmarshal(response.Result,&job);err!=nil{fatal(err)};if *jsonOut{emit(job);return};printJob(job)}
+*/
+func runFollow(args []string) {
+	fs := flag.NewFlagSet("follow", flag.ExitOnError)
+	stream := fs.String("stream", "stdout", "stdout or stderr")
+	_ = fs.Parse(flagsFirst(args, "--stream"))
+	if fs.NArg() != 1 {
+		fatal(errors.New("follow requires JOB"))
+	}
+	c := loadConfig()
+	client, node := clientForJob(c, fs.Arg(0))
+	job := store.Job{ID: fs.Arg(0)}
+	var offset int64
+	for {
+		response, err := client.Call(context.Background(), node, protocol.Request{RequestID: fmt.Sprintf("%d", time.Now().UnixNano()), Method: "job.get", Params: map[string]string{"job_id": job.ID}})
+		if err != nil {
+			fatal(err)
+		}
+		if err := json.Unmarshal(response.Result, &job); err != nil {
+			fatal(err)
+		}
+		chunk := readLog(client, node, job.ID, *stream, offset, 64*1024)
+		if chunk.Data != "" {
+			fmt.Print(chunk.Data)
+			offset = chunk.NextOffset
+		}
+		if terminal(job.State) {
+			break
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+}
+
+func runJobAction(args []string, method string) {
+	fs := flag.NewFlagSet(method, flag.ExitOnError)
+	jsonOut := fs.Bool("json", false, "emit JSON")
+	_ = fs.Parse(flagsFirst(args))
+	if fs.NArg() != 1 {
+		fatal(fmt.Errorf("%s requires JOB", method))
+	}
+	c := loadConfig()
+	client, node := clientForJob(c, fs.Arg(0))
+	response, err := client.Call(context.Background(), node, protocol.Request{RequestID: fmt.Sprintf("%d", time.Now().UnixNano()), Method: method, Params: map[string]string{"job_id": fs.Arg(0)}})
+	if err != nil {
+		fatal(err)
+	}
+	var job store.Job
+	if err := json.Unmarshal(response.Result, &job); err != nil {
+		fatal(err)
+	}
+	if *jsonOut {
+		emit(job)
+		return
+	}
+	printJob(job)
+}
+
+func remoteJobs(c config.Config, name string) ([]store.Job, error) {
+	client, node, err := newJobClient(c, name)
+	if err != nil {
+		return nil, err
+	}
+	response, err := client.Call(context.Background(), node, protocol.Request{RequestID: fmt.Sprintf("%d", time.Now().UnixNano()), Method: "job.list", Params: map[string]any{}})
+	if err != nil {
+		return nil, err
+	}
+	var jobs []store.Job
+	err = json.Unmarshal(response.Result, &jobs)
+	return jobs, err
+}
+func newJobClient(c config.Config, name string) (agent.Client, model.Node, error) {
+	node, ok := c.Nodes[name]
+	if !ok {
+		return agent.Client{}, model.Node{}, fmt.Errorf("unknown executor node %q", name)
+	}
+	home, err := remoteHome(context.Background(), node)
+	if err != nil {
+		return agent.Client{}, node, err
+	}
+	return agent.Client{Runner: process.OSRunner{}, AgentPath: path.Join(home, ".local/bin/ssh-xfer")}, node, nil
+}
+func clientForJob(c config.Config, id string) (agent.Client, model.Node) {
+	p := strings.IndexByte(id, ':')
+	if p <= 0 {
+		fatal(fmt.Errorf("job ID %q does not include an executor", id))
+	}
+	client, node, err := newJobClient(c, id[:p])
+	if err != nil {
+		fatal(err)
+	}
+	return client, node
+}
+func readLog(client agent.Client, node model.Node, id, stream string, offset int64, limit int) protocol.LogChunk {
+	response, err := client.Call(context.Background(), node, protocol.Request{RequestID: fmt.Sprintf("%d", time.Now().UnixNano()), Method: "log.read", Params: protocol.LogRead{JobID: id, Stream: stream, Offset: offset, Limit: limit}})
+	if err != nil {
+		fatal(err)
+	}
+	var chunk protocol.LogChunk
+	if err := json.Unmarshal(response.Result, &chunk); err != nil {
+		fatal(err)
+	}
+	return chunk
+}
+func waitJob(client agent.Client, node model.Node, job store.Job, show bool) store.Job {
+	for {
+		response, err := client.Call(context.Background(), node, protocol.Request{RequestID: fmt.Sprintf("%d", time.Now().UnixNano()), Method: "job.get", Params: map[string]string{"job_id": job.ID}})
+		if err != nil {
+			fatal(err)
+		}
+		if err := json.Unmarshal(response.Result, &job); err != nil {
+			fatal(err)
+		}
+		if show {
+			fmt.Fprintf(os.Stderr, "%s %s\n", job.ID, job.State)
+		}
+		if terminal(job.State) {
+			return job
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+}
+func terminal(state store.State) bool {
+	return state == store.Completed || state == store.AuthRequired || state == store.Failed || state == store.Cancelled || state == store.Interrupted
+}
+func printJob(job store.Job) {
+	fmt.Printf("%s\nstate: %s\nexecutor: %s\nsource: %s\ndestination: %s\n", job.ID, job.State, job.Executor, job.Spec.Source, job.Spec.Destination)
+	if job.Error != "" {
+		fmt.Printf("error: %s\n", job.Error)
 	}
 }
 

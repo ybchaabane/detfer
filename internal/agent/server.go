@@ -2,6 +2,7 @@ package agent
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -10,9 +11,11 @@ import (
 	"strings"
 	"syscall"
 
+	"remote-xfer/internal/engine/rsync"
 	"remote-xfer/internal/process"
 	"remote-xfer/internal/protocol"
 	"remote-xfer/internal/store"
+	"remote-xfer/internal/worker"
 	"time"
 )
 
@@ -50,9 +53,11 @@ func (s Server) handle(request protocol.Request) protocol.Response {
 	}
 	switch request.Method {
 	case "protocol.handshake":
-		return result(response, protocol.Handshake{Version: s.Version, ProtocolMajor: protocol.Major, ProtocolMinor: s.ProtocolMinor, Capabilities: []string{"protocol.handshake", "endpoint.probe", "job.submit", "job.list", "job.get", "job.cancel", "job.retry", "log.read"}})
+		return result(response, protocol.Handshake{Version: s.Version, ProtocolMajor: protocol.Major, ProtocolMinor: s.ProtocolMinor, Capabilities: []string{"protocol.handshake", "endpoint.probe", "transfer.preview", "job.submit", "job.list", "job.get", "job.cancel", "job.retry", "log.read"}})
 	case "endpoint.probe":
 		return result(response, map[string]any{"ready": true})
+	case "transfer.preview":
+		return s.preview(response, request.Params)
 	case "job.submit":
 		return s.submit(response, request.Params)
 	case "job.list":
@@ -82,9 +87,25 @@ func (s Server) submit(response protocol.Response, raw any) protocol.Response {
 		response.Error = fmt.Sprintf("invalid job.submit params: %v", err)
 		return response
 	}
-	if submit.Spec.Engine != "rsync" || submit.Spec.Source == "" || submit.Spec.Destination == "" || !safeConfigPath(submit.Spec.ManagedConfig) {
-		response.Error = "job.submit requires rsync source, destination, and managed_config"
+	if err := validateSpec(submit.Spec); err != nil {
+		response.Error = err.Error()
 		return response
+	}
+	_, destination, err := worker.ResolvePaths(submit.Spec)
+	if err != nil {
+		response.Error = fmt.Sprintf("resolve transfer paths: %v", err)
+		return response
+	}
+	if !submit.Spec.Overwrite {
+		exists, err := pathExists(destination)
+		if err != nil {
+			response.Error = fmt.Sprintf("check destination: %v", err)
+			return response
+		}
+		if exists {
+			response.Error = fmt.Sprintf("destination already exists: %s; use --overwrite to allow it", destination)
+			return response
+		}
 	}
 	if s.Store == nil {
 		response.Error = "job store is unavailable"
@@ -115,6 +136,56 @@ func (s Server) submit(response protocol.Response, raw any) protocol.Response {
 	}
 	job, _ = s.Store.Get(id)
 	return result(response, job)
+}
+
+func (s Server) preview(response protocol.Response, raw any) protocol.Response {
+	data, err := json.Marshal(raw)
+	if err != nil {
+		return errorResponse(response, err.Error())
+	}
+	var request protocol.TransferPreviewRequest
+	if err := json.Unmarshal(data, &request); err != nil {
+		return errorResponse(response, fmt.Sprintf("invalid transfer.preview params: %v", err))
+	}
+	if err := validateSpec(request.Spec); err != nil {
+		return errorResponse(response, err.Error())
+	}
+	source, destination, err := worker.ResolvePaths(request.Spec)
+	if err != nil {
+		return errorResponse(response, fmt.Sprintf("resolve transfer paths: %v", err))
+	}
+	exists, err := pathExists(destination)
+	if err != nil {
+		return errorResponse(response, fmt.Sprintf("check destination: %v", err))
+	}
+	runner := s.Runner
+	if runner == nil {
+		runner = process.OSRunner{}
+	}
+	processResult, runErr := runner.Run(context.Background(), rsync.RemotePullWithOptions(request.Spec.ManagedConfig, source, destination, rsync.Options{DryRun: true, Contents: request.Spec.Contents}))
+	preview := protocol.TransferPreview{Source: source, Destination: destination, DestinationExists: exists, ExitCode: processResult.Code, Stdout: string(processResult.Stdout), Stderr: string(processResult.Stderr)}
+	if runErr == nil {
+		preview.ExitCode = 0
+	}
+	return result(response, preview)
+}
+
+func validateSpec(spec protocol.TransferSpec) error {
+	if spec.Engine != "rsync" || spec.Source == "" || spec.Destination == "" || !safeConfigPath(spec.ManagedConfig) {
+		return fmt.Errorf("transfer requires rsync source, destination, and managed_config")
+	}
+	return nil
+}
+
+func pathExists(path string) (bool, error) {
+	_, err := os.Stat(path)
+	if err == nil {
+		return true, nil
+	}
+	if os.IsNotExist(err) {
+		return false, nil
+	}
+	return false, err
 }
 
 func (s Server) launch(job store.Job) error {

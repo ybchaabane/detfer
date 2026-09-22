@@ -27,7 +27,7 @@ func (s Service) Run(ctx context.Context, id string) error {
 	if err := s.transition(job, store.Running, "rsync started"); err != nil {
 		return err
 	}
-	source, destination, err := resolvePaths(job.Spec)
+	source, destination, err := ResolvePaths(job.Spec)
 	if err != nil {
 		job.Error = err.Error()
 		job.UpdatedAt = time.Now()
@@ -66,7 +66,7 @@ func (s Service) Run(ctx context.Context, id string) error {
 	return s.transition(job, store.Failed, fmt.Sprintf("rsync exited with code %d", exitCode))
 }
 
-func resolvePaths(spec protocol.TransferSpec) (string, string, error) {
+func ResolvePaths(spec protocol.TransferSpec) (string, string, error) {
 	if spec.SourceRoot == "" && spec.DestinationRoot == "" {
 		return spec.Source, spec.Destination, nil
 	}

@@ -64,7 +64,7 @@ func TestRunPersistsCompletionAndLogs(t *testing.T) {
 
 func TestResolvePathsExpandsExecutorEnvironment(t *testing.T) {
 	t.Setenv("PROJECT", "/project/example")
-	source, destination, err := resolvePaths(protocol.TransferSpec{
+	source, destination, err := ResolvePaths(protocol.TransferSpec{
 		Source:          "alpha:$PROJECT/source",
 		Destination:     "$WORK/result",
 		SourceRoot:      "$PROJECT",
@@ -80,7 +80,7 @@ func TestResolvePathsExpandsExecutorEnvironment(t *testing.T) {
 	}
 
 	t.Setenv("WORK", "/work/example")
-	source, destination, err = resolvePaths(protocol.TransferSpec{
+	source, destination, err = ResolvePaths(protocol.TransferSpec{
 		Source:          "alpha:$PROJECT/source",
 		Destination:     "$WORK/result",
 		SourceRoot:      "$PROJECT",

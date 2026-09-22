@@ -2,13 +2,25 @@ package agent
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"remote-xfer/internal/process"
 	"remote-xfer/internal/protocol"
 	"remote-xfer/internal/store"
 	"strings"
 	"syscall"
 	"testing"
 )
+
+type recordingRunner struct {
+	command process.Command
+	result  process.Result
+}
+
+func (r *recordingRunner) Run(_ context.Context, command process.Command) (process.Result, error) {
+	r.command = command
+	return r.result, nil
+}
 
 func TestServeHandshake(t *testing.T) {
 	request := `{"protocol_major":1,"protocol_minor":0,"request_id":"1","method":"protocol.handshake","params":{}}` + "\n"
@@ -41,6 +53,45 @@ func TestSubmitRejectsUnsafeManagedConfig(t *testing.T) {
 	response := (Server{}).handle(protocol.Request{ProtocolMajor: 1, Method: "job.submit", Params: protocol.JobSubmit{Spec: protocol.TransferSpec{Engine: "rsync", Source: "a", Destination: "b", ManagedConfig: "/tmp/x;touch /tmp/pwned"}}})
 	if response.Error == "" {
 		t.Fatal("expected unsafe config rejection")
+	}
+}
+
+func TestSubmitRejectsExistingDestinationUnlessOverwritten(t *testing.T) {
+	destination := t.TempDir()
+	server := Server{Store: store.New(t.TempDir()), Executor: "gamma"}
+	response := server.handle(protocol.Request{ProtocolMajor: 1, Method: "job.submit", Params: protocol.JobSubmit{
+		Executor: "gamma",
+		Spec: protocol.TransferSpec{
+			Engine: "rsync", Source: "alpha:/data", Destination: destination,
+			ManagedConfig: "/home/u/config",
+		},
+	}})
+	if response.Error == "" || !strings.Contains(response.Error, "destination already exists") {
+		t.Fatalf("unexpected response: %q", response.Error)
+	}
+}
+
+func TestPreviewRunsDryRunOnExecutor(t *testing.T) {
+	destination := t.TempDir() + "/new"
+	runner := &recordingRunner{result: process.Result{Stdout: []byte("dry-run output\n")}}
+	server := Server{Runner: runner}
+	response := server.handle(protocol.Request{ProtocolMajor: 1, Method: "transfer.preview", Params: protocol.TransferPreviewRequest{Spec: protocol.TransferSpec{
+		Engine: "rsync", Source: "alpha:/data", Destination: destination, ManagedConfig: "/home/u/config",
+		Contents: true,
+	}}})
+	if response.Error != "" {
+		t.Fatal(response.Error)
+	}
+	var preview protocol.TransferPreview
+	if err := json.Unmarshal(response.Result, &preview); err != nil {
+		t.Fatal(err)
+	}
+	if preview.ExitCode != 0 || preview.Stdout != "dry-run output\n" || preview.DestinationExists {
+		t.Fatalf("unexpected preview: %+v", preview)
+	}
+	joined := strings.Join(runner.command.Args, " ")
+	if !strings.Contains(joined, "--dry-run") || !strings.Contains(joined, "alpha:/data/") {
+		t.Fatalf("preview command = %#v", runner.command)
 	}
 }
 func TestServeRejectsUnsupportedMethod(t *testing.T) {

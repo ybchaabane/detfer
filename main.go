@@ -13,6 +13,8 @@ import (
 	"strings"
 	"time"
 
+	tea "github.com/charmbracelet/bubbletea"
+
 	"remote-xfer/internal/agent"
 	"remote-xfer/internal/bootstrap"
 	"remote-xfer/internal/bootstrap/sshconfig"
@@ -23,6 +25,7 @@ import (
 	"remote-xfer/internal/process"
 	"remote-xfer/internal/protocol"
 	"remote-xfer/internal/store"
+	"remote-xfer/internal/tui"
 	"remote-xfer/internal/worker"
 )
 
@@ -86,6 +89,8 @@ func main() {
 		runJobAction(os.Args[2:], "job.cancel")
 	case "retry":
 		runJobAction(os.Args[2:], "job.retry")
+	case "tui":
+		runTUI(os.Args[2:])
 	default:
 		fmt.Fprintf(os.Stderr, "unknown command %q\n", os.Args[1])
 		usage()
@@ -361,6 +366,34 @@ func runJobs(args []string) {
 	}
 	for _, job := range all {
 		fmt.Printf("%-28s %-16s %s → %s\n", job.ID, job.State, job.Route.Source.Location, job.Route.Destination.Location)
+	}
+}
+
+func runTUI(args []string) {
+	fs := flag.NewFlagSet("tui", flag.ExitOnError)
+	executorArg := fs.String("executor", "", "executor node")
+	_ = fs.Parse(flagsFirst(args, "--executor"))
+	c := loadConfig()
+	name := *executorArg
+	if name == "" {
+		names := []string{}
+		for n, node := range c.Nodes {
+			if node.ForwardAgent {
+				names = append(names, n)
+			}
+		}
+		sort.Strings(names)
+		if len(names) == 0 {
+			fatal(errors.New("no executor nodes configured"))
+		}
+		name = names[0]
+	}
+	client, node, err := newJobClient(c, name)
+	if err != nil {
+		fatal(err)
+	}
+	if _, err := tea.NewProgram(tui.New(tui.RemoteBackend{Client: client, Node: node})).Run(); err != nil {
+		fatal(err)
 	}
 }
 

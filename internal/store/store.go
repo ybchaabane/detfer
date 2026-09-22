@@ -172,7 +172,10 @@ func (s *FileStore) AppendLog(id, stream string, data []byte) error {
 	defer f.Close()
 	const maxLog = int64(10 << 20)
 	info, _ := f.Stat()
-	if info != nil && info.Size() >= maxLog {
+	if info == nil {
+		return fmt.Errorf("stat %s log: unavailable", stream)
+	}
+	if info.Size() >= maxLog {
 		return nil
 	}
 	if int64(len(data))+info.Size() > maxLog {

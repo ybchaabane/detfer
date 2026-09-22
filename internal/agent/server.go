@@ -140,9 +140,13 @@ func (s Server) launch(job store.Job) error {
 	if err := cmd.Start(); err != nil {
 		return err
 	}
-	job.PID = cmd.Process.Pid
-	job.UpdatedAt = time.Now()
-	if err := s.Store.Save(job); err != nil {
+	current, err := s.Store.Get(job.ID)
+	if err != nil {
+		return err
+	}
+	current.PID = cmd.Process.Pid
+	current.UpdatedAt = time.Now()
+	if err := s.Store.Save(current); err != nil {
 		return err
 	}
 	return s.Store.AppendEvent(job.ID, store.Event{Time: time.Now(), Type: "worker_started", Message: fmt.Sprintf("pid=%d", job.PID)})

@@ -474,11 +474,20 @@ func runTUI(args []string) {
 		fatal(err)
 	}
 	backend := tui.RemoteBackend{Client: client, Node: node}
-	submitter := tui.SubmitterFunc(func(ctx context.Context, source, destination string) (store.Job, error) {
-		_, _, job, err := submitJob(ctx, c, source, destination, protocol.TransferSpec{})
-		return job, err
-	})
-	if _, err := tea.NewProgram(tui.NewWithSubmitter(backend, submitter)).Run(); err != nil {
+	locations := make([]string, 0, len(c.Locations))
+	for location := range c.Locations {
+		locations = append(locations, location)
+	}
+	transferer := tui.TransfererFuncs{
+		SubmitFunc: func(ctx context.Context, source, destination string, options protocol.TransferSpec) (store.Job, error) {
+			_, _, job, err := submitJob(ctx, c, source, destination, options)
+			return job, err
+		},
+		PreviewFunc: func(ctx context.Context, source, destination string, options protocol.TransferSpec) (protocol.TransferPreview, error) {
+			return previewTransfer(ctx, c, source, destination, options)
+		},
+	}
+	if _, err := tea.NewProgram(tui.NewWithTransferer(backend, transferer, locations)).Run(); err != nil {
 		fatal(err)
 	}
 }

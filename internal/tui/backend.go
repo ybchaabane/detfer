@@ -27,6 +27,30 @@ func (f SubmitterFunc) Submit(ctx context.Context, source, destination string) (
 	return f(ctx, source, destination)
 }
 
+type Transferer interface {
+	Submit(context.Context, string, string, protocol.TransferSpec) (store.Job, error)
+	Preview(context.Context, string, string, protocol.TransferSpec) (protocol.TransferPreview, error)
+}
+
+type TransfererFuncs struct {
+	SubmitFunc  func(context.Context, string, string, protocol.TransferSpec) (store.Job, error)
+	PreviewFunc func(context.Context, string, string, protocol.TransferSpec) (protocol.TransferPreview, error)
+}
+
+func (f TransfererFuncs) Submit(ctx context.Context, source, destination string, spec protocol.TransferSpec) (store.Job, error) {
+	if f.SubmitFunc == nil {
+		return store.Job{}, fmt.Errorf("transfer submission is unavailable")
+	}
+	return f.SubmitFunc(ctx, source, destination, spec)
+}
+
+func (f TransfererFuncs) Preview(ctx context.Context, source, destination string, spec protocol.TransferSpec) (protocol.TransferPreview, error) {
+	if f.PreviewFunc == nil {
+		return protocol.TransferPreview{}, fmt.Errorf("transfer preview is unavailable")
+	}
+	return f.PreviewFunc(ctx, source, destination, spec)
+}
+
 type RemoteBackend struct {
 	Client agent.Client
 	Node   model.Node

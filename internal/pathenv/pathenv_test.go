@@ -32,3 +32,13 @@ func TestValidRoot(t *testing.T) {
 		}
 	}
 }
+
+func TestJoinKeepsLeadingSlashRelativeToRoot(t *testing.T) {
+	got, err := Join("/project/example", "/run42")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != "/project/example/run42" {
+		t.Fatalf("Join() = %q", got)
+	}
+}

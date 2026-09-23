@@ -3,9 +3,25 @@ package pathenv
 import (
 	"fmt"
 	"os"
+	"path"
 	"strings"
 	"unicode"
 )
+
+func Join(root, relative string) (string, error) {
+	if !ValidRoot(root) {
+		return "", fmt.Errorf("location root must be absolute or environment-based: %q", root)
+	}
+	if relative == "" || strings.Contains(relative, "\x00") {
+		return "", fmt.Errorf("transfer path is empty or contains NUL")
+	}
+	for _, part := range strings.Split(relative, "/") {
+		if part == ".." {
+			return "", fmt.Errorf("transfer path escapes location root: %q", relative)
+		}
+	}
+	return path.Join(root, strings.TrimLeft(relative, "/")), nil
+}
 
 // ValidRoot reports whether root is an absolute path or an environment-root
 // expression such as $PROJECT or ${PROJECT}/scratch.

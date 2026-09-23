@@ -31,7 +31,7 @@ func TestResolveSSHConfig(t *testing.T) {
 
 func TestCommandScopesForwarding(t *testing.T) {
 	got := Command(model.Node{SSH: "gamma", ForwardAgent: true}, "uname", "-s")
-	for i, want := range []string{"-T", "-o", "ForwardAgent=yes", "gamma", "uname", "-s"} {
+	for i, want := range []string{"-T", "-o", "ForwardAgent=yes", "-o", "ControlPath=none", "gamma", "uname", "-s"} {
 		if got.Args[i] != want {
 			t.Fatalf("arg %d = %q, want %q", i, got.Args[i], want)
 		}

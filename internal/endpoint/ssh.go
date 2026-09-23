@@ -52,7 +52,9 @@ func Command(node model.Node, remoteArgs ...string) process.Command {
 	args := make([]string, 0, len(remoteArgs)+3)
 	args = append(args, "-T")
 	if node.ForwardAgent {
-		args = append(args, "-o", "ForwardAgent=yes")
+		// A pre-existing multiplexed master may have been created without
+		// forwarding and cannot be upgraded for this session.
+		args = append(args, "-o", "ForwardAgent=yes", "-o", "ControlPath=none")
 	}
 	args = append(args, node.SSH)
 	args = append(args, remoteArgs...)

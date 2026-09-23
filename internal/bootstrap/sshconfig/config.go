@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-type Host struct{ Alias, HostName, User, Port, PublicKey string }
+type Host struct{ Alias, HostName, User, Port, PublicKey, KnownHosts string }
 
 // Render creates only tool-owned host entries, never the full controller config.
 func Render(hosts []Host, remoteConfigDir string) (string, error) {
@@ -35,7 +35,14 @@ func Render(hosts []Host, remoteConfigDir string) (string, error) {
 		b.WriteString("    IdentityFile ")
 		b.WriteString(filepath.Join(remoteConfigDir, "keys", filepath.Base(h.PublicKey)))
 		b.WriteByte('\n')
-		b.WriteString("    IdentitiesOnly yes\n\n")
+		b.WriteString("    IdentitiesOnly yes\n")
+		if h.KnownHosts != "" {
+			// Keep host verification isolated to the tool-owned file.
+			b.WriteString("    UserKnownHostsFile ")
+			b.WriteString(h.KnownHosts)
+			b.WriteByte('\n')
+		}
+		b.WriteByte('\n')
 	}
 	return b.String(), nil
 }

@@ -190,10 +190,51 @@ func targetNodes(c config.Config, names string) ([]bootstrap.Target, error) {
 		if _, err := os.Stat(key); err != nil {
 			return nil, fmt.Errorf("public key for %s not found at %q: %w", name, key, err)
 		}
+		knownHosts, err := controllerKnownHosts(runner, resolved)
+		if err != nil {
+			return nil, fmt.Errorf("known host keys for %s: %w", name, err)
+		}
 		node.PublicKey = key
-		targets = append(targets, bootstrap.Target{Node: node, Config: resolved})
+		targets = append(targets, bootstrap.Target{Node: node, Config: resolved, KnownHosts: knownHosts})
 	}
 	return targets, nil
+}
+
+func controllerKnownHosts(runner process.Runner, resolved endpoint.SSHConfig) ([]byte, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return nil, err
+	}
+	knownHostsPath := filepath.Join(home, ".ssh", "known_hosts")
+	if _, err := os.Stat(knownHostsPath); err != nil {
+		return nil, fmt.Errorf("read %s: %w", knownHostsPath, err)
+	}
+	candidates := []string{resolved.HostName}
+	if resolved.Port != "" && resolved.Port != "22" {
+		candidates = append(candidates, "["+resolved.HostName+"]:"+resolved.Port)
+	}
+	var records []byte
+	seen := map[string]bool{}
+	for _, candidate := range candidates {
+		result, _ := runner.Run(context.Background(), process.Command{Program: "ssh-keygen", Args: []string{"-F", candidate, "-f", knownHostsPath}})
+		if len(result.Stdout) == 0 {
+			continue
+		}
+		selected, err := sshconfig.ExtractKnownHosts(result.Stdout)
+		if err != nil {
+			return nil, err
+		}
+		for _, line := range strings.Split(string(selected), "\n") {
+			if line != "" && !seen[line] {
+				seen[line] = true
+				records = append(records, []byte(line+"\n")...)
+			}
+		}
+	}
+	if len(records) == 0 {
+		return nil, fmt.Errorf("no entry for %s in %s", resolved.HostName, knownHostsPath)
+	}
+	return records, nil
 }
 
 func runSetup(args []string) {
@@ -689,18 +730,7 @@ func remoteHome(ctx context.Context, node model.Node) (string, error) {
 }
 
 func rootedPath(root, relative string) (string, error) {
-	if !pathenv.ValidRoot(root) {
-		return "", fmt.Errorf("location root must be absolute: %q", root)
-	}
-	if relative == "" || strings.Contains(relative, "\x00") {
-		return "", errors.New("transfer path is empty or contains NUL")
-	}
-	for _, part := range strings.Split(relative, "/") {
-		if part == ".." {
-			return "", fmt.Errorf("transfer path escapes location root: %q", relative)
-		}
-	}
-	return path.Join(root, relative), nil
+	return pathenv.Join(root, relative)
 }
 
 func flagsFirst(args []string, valueFlags ...string) []string {

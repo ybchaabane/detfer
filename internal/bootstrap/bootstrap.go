@@ -26,8 +26,9 @@ type Service struct {
 }
 
 type Target struct {
-	Node   model.Node
-	Config endpoint.SSHConfig
+	Node       model.Node
+	Config     endpoint.SSHConfig
+	KnownHosts []byte
 }
 
 func (s Service) Setup(ctx context.Context, executor model.Node, targets []Target) error {
@@ -169,6 +170,7 @@ func (s Service) configureTargets(ctx context.Context, executor model.Node, home
 		return fmt.Errorf("create managed SSH directory: %w", err)
 	}
 	hosts := make([]sshconfig.Host, 0, len(targets))
+	var knownHosts []byte
 	for _, target := range targets {
 		if err := sshconfig.ValidatePublicKeyPath(target.Node.PublicKey); err != nil {
 			return err
@@ -179,7 +181,38 @@ func (s Service) configureTargets(ctx context.Context, executor model.Node, home
 		if err := s.copy(ctx, target.Node.PublicKey, executor.SSH+":"+managedDir+"/keys/"+filepath.Base(target.Node.PublicKey)); err != nil {
 			return fmt.Errorf("upload %s public key: %w", target.Node.Name, err)
 		}
-		hosts = append(hosts, sshconfig.FromNode(target.Node, target.Config.HostName, target.Config.User, target.Config.Port))
+		if len(target.KnownHosts) == 0 {
+			return fmt.Errorf("no verified host keys available for %s; connect to it from the controller first", target.Node.Name)
+		}
+		knownHosts = append(knownHosts, target.KnownHosts...)
+		host := sshconfig.FromNode(target.Node, target.Config.HostName, target.Config.User, target.Config.Port)
+		host.KnownHosts = filepath.Join(managedDir, "known_hosts")
+		hosts = append(hosts, host)
+	}
+	knownHostsPath := filepath.Join(managedDir, "known_hosts")
+	if len(knownHosts) > 0 {
+		tmpKnownHosts, err := os.CreateTemp("", "ssh-xfer-known-hosts-")
+		if err != nil {
+			return fmt.Errorf("create known_hosts staging file: %w", err)
+		}
+		tmpKnownHostsName := tmpKnownHosts.Name()
+		defer os.Remove(tmpKnownHostsName)
+		if _, err := tmpKnownHosts.Write(knownHosts); err != nil {
+			tmpKnownHosts.Close()
+			return fmt.Errorf("stage known_hosts: %w", err)
+		}
+		if err := tmpKnownHosts.Close(); err != nil {
+			return fmt.Errorf("close known_hosts staging file: %w", err)
+		}
+		if err := s.copy(ctx, tmpKnownHostsName, executor.SSH+":"+knownHostsPath+".tmp"); err != nil {
+			return fmt.Errorf("upload known_hosts: %w", err)
+		}
+		if _, err := s.Runner.Run(ctx, endpoint.Command(executor, "chmod", "600", knownHostsPath+".tmp")); err != nil {
+			return fmt.Errorf("protect known_hosts: %w", err)
+		}
+		if _, err := s.Runner.Run(ctx, endpoint.Command(executor, "mv", "-f", knownHostsPath+".tmp", knownHostsPath)); err != nil {
+			return fmt.Errorf("activate known_hosts: %w", err)
+		}
 	}
 	config, err := sshconfig.Render(hosts, managedDir)
 	if err != nil {

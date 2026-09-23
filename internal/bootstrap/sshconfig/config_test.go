@@ -25,3 +25,13 @@ func TestRenderIncludesAllTargets(t *testing.T) {
 		t.Fatalf("combined config omitted target: %s", got)
 	}
 }
+
+func TestRenderUsesToolOwnedKnownHosts(t *testing.T) {
+	got, err := Render([]Host{{Alias: "alpha", HostName: "alpha-login.example", PublicKey: "alpha.pub", KnownHosts: "/home/u/.config/ssh-xfer/ssh/known_hosts"}}, "/home/u/.config/ssh-xfer/ssh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(got, "UserKnownHostsFile /home/u/.config/ssh-xfer/ssh/known_hosts") {
+		t.Fatalf("known_hosts directive missing: %s", got)
+	}
+}

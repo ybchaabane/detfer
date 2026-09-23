@@ -665,6 +665,9 @@ func terminal(state store.State) bool {
 }
 func printJob(job store.Job) {
 	fmt.Printf("%s\nstate: %s\nexecutor: %s\nsource: %s\ndestination: %s\n", job.ID, job.State, job.Executor, job.Spec.Source, job.Spec.Destination)
+	if job.Progress != nil {
+		fmt.Printf("progress: %.1f%% (%d/%d bytes)\n", job.Progress.Percent, job.Progress.BytesTransferred, job.Progress.TotalBytes)
+	}
 	if job.Error != "" {
 		fmt.Printf("error: %s\n", job.Error)
 	}

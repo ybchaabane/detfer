@@ -18,7 +18,7 @@ func RemotePull(managedConfig, source, destination string) process.Command {
 }
 
 func RemotePullWithOptions(managedConfig, source, destination string, options Options) process.Command {
-	if options.Contents && source[len(source)-1] != '/' {
+	if options.Contents && source != "" && source[len(source)-1] != '/' {
 		source += "/"
 	}
 	args := []string{"--archive", "--partial", "--protect-args"}

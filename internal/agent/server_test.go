@@ -71,6 +71,29 @@ func TestSubmitRejectsExistingDestinationUnlessOverwritten(t *testing.T) {
 	}
 }
 
+func TestSubmitAllowsExistingDestinationWithOverwrite(t *testing.T) {
+	destination := t.TempDir()
+	server := Server{Store: store.New(t.TempDir()), Executor: "gamma"}
+	response := server.handle(protocol.Request{ProtocolMajor: 1, Method: "job.submit", Params: protocol.JobSubmit{
+		Executor: "gamma",
+		Spec: protocol.TransferSpec{
+			Engine: "rsync", Source: "alpha:/data", Destination: destination,
+			ManagedConfig: "/home/u/config", Overwrite: true,
+		},
+	}})
+	if response.Error != "" {
+		t.Fatal(response.Error)
+	}
+	var job store.Job
+	if err := json.Unmarshal(response.Result, &job); err != nil {
+		t.Fatal(err)
+	}
+	if job.ID == "" || job.PID == 0 {
+		t.Fatalf("unexpected job: %+v", job)
+	}
+	_ = syscall.Kill(-job.PID, syscall.SIGTERM)
+}
+
 func TestPreviewRunsDryRunOnExecutor(t *testing.T) {
 	destination := t.TempDir() + "/new"
 	runner := &recordingRunner{result: process.Result{Stdout: []byte("dry-run output\n")}}

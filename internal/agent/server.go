@@ -134,6 +134,9 @@ func (s Server) submit(response protocol.Response, raw any) protocol.Response {
 		response.Error = err.Error()
 		return response
 	}
+	// Keep the forwarded-agent channel alive while the worker starts rsync and
+	// establishes its second-hop SSH authentication.
+	s.waitForWorkerReady(id)
 	job, _ = s.Store.Get(id)
 	return result(response, job)
 }
@@ -220,7 +223,25 @@ func (s Server) launch(job store.Job) error {
 	if err := s.Store.Save(current); err != nil {
 		return err
 	}
-	return s.Store.AppendEvent(job.ID, store.Event{Time: time.Now(), Type: "worker_started", Message: fmt.Sprintf("pid=%d", job.PID)})
+	return s.Store.AppendEvent(job.ID, store.Event{Time: time.Now(), Type: "worker_started", Message: fmt.Sprintf("pid=%d", current.PID)})
+}
+
+func (s Server) waitForWorkerReady(id string) {
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		job, err := s.Store.Get(id)
+		if err != nil {
+			return
+		}
+		if job.State == store.Running || job.State == store.Verifying || job.State == store.Completed || job.State == store.Failed || job.State == store.AuthRequired {
+			// Give the child a short grace period after Start so the forwarded
+			// agent can complete the inner SSH authentication before the RPC
+			// channel is allowed to close.
+			time.Sleep(750 * time.Millisecond)
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
 }
 func (s Server) list(response protocol.Response) protocol.Response {
 	if s.Store == nil {

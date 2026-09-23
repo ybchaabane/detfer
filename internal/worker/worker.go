@@ -23,10 +23,6 @@ func (s Service) Run(ctx context.Context, id string) error {
 	if err := s.transition(job, store.Authenticating, "worker started"); err != nil {
 		return err
 	}
-	job, _ = s.Store.Get(id)
-	if err := s.transition(job, store.Running, "rsync started"); err != nil {
-		return err
-	}
 	source, destination, err := ResolvePaths(job.Spec)
 	if err != nil {
 		job.Error = err.Error()
@@ -38,7 +34,19 @@ func (s Service) Run(ctx context.Context, id string) error {
 	progressOutput := &progressWriter{store: s.Store, id: id}
 	cmd.Stdout = progressOutput
 	cmd.Stderr = &logWriter{store: s.Store, id: id, stream: "stderr"}
-	err = cmd.Run()
+	if err := cmd.Start(); err != nil {
+		job, _ = s.Store.Get(id)
+		job.Error = err.Error()
+		job.UpdatedAt = time.Now()
+		_ = s.Store.Save(job)
+		return s.transition(job, store.Failed, "rsync failed to start")
+	}
+	job, _ = s.Store.Get(id)
+	if err := s.transition(job, store.Running, "rsync started"); err != nil {
+		_ = cmd.Process.Kill()
+		return err
+	}
+	err = cmd.Wait()
 	_ = progressOutput.Flush()
 	job, getErr := s.Store.Get(id)
 	if getErr != nil {
@@ -83,11 +91,19 @@ func ResolvePaths(spec protocol.TransferSpec) (string, string, error) {
 	if err != nil {
 		return "", "", fmt.Errorf("destination root: %w", err)
 	}
-	source := sourceRoot + "/" + spec.SourcePath
+	sourcePath, err := pathenv.Join(sourceRoot, spec.SourcePath)
+	if err != nil {
+		return "", "", fmt.Errorf("source path: %w", err)
+	}
+	destinationPath, err := pathenv.Join(destinationRoot, spec.DestinationPath)
+	if err != nil {
+		return "", "", fmt.Errorf("destination path: %w", err)
+	}
+	source := sourcePath
 	if p := strings.IndexByte(spec.Source, ':'); p > 0 {
 		source = spec.Source[:p] + ":" + source
 	}
-	return source, destinationRoot + "/" + spec.DestinationPath, nil
+	return source, destinationPath, nil
 }
 
 func (s Service) transition(job store.Job, to store.State, message string) error {

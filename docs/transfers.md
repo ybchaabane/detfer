@@ -27,8 +27,9 @@ remote-xfer cp --overwrite alpha-work:run42 gamma-project:run42
 ```
 
 Without `--overwrite`, a new submission fails before a worker is launched if
-the destination exists. Retrying a failed or authentication-required job is
-still allowed so partial transfers can resume.
+the destination exists. A failed, interrupted, cancelled, or
+authentication-required job can still be retried so its partial transfer can
+resume.
 
 ## Previewing a transfer
 
@@ -60,6 +61,20 @@ the authoritative diagnostic output in that case.
 `COMPLETED` records a successful rsync exit. A detached job can be queried
 through a new controller connection with `status JOB`, and its output is
 available with `logs JOB`.
+
+## Cancellation and stale jobs
+
+`cancel JOB` sends TERM to the job's process group, waits for it to exit, and
+uses KILL after a bounded grace period. The job reaches `CANCELLED` only after
+that group exits. The partial destination stays in place for inspection or
+`retry JOB`. The worker owns and reaps its verification SSH child.
+
+`jobs` and `status` detect active records whose worker process has disappeared
+or whose PID has been reused, and mark them `INTERRUPTED`. `gc NODE --dry-run`
+lists stale active records and orphaned verification socket directories without
+changing them; `gc NODE` reconciles those records and removes those sockets.
+GC does not delete partial destinations, completed job records, or installed
+runtime versions.
 
 ## SHA-256 verification
 

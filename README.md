@@ -46,6 +46,7 @@ copied regular file again on both remotes.
 "$build_dir/remote-xfer" jobs --executor DEST_NODE
 "$build_dir/remote-xfer" status JOB_ID
 "$build_dir/remote-xfer" logs JOB_ID --stream stderr
+"$build_dir/remote-xfer" gc DEST_NODE --dry-run
 ```
 
 Check the copy at the destination before removing any temporary test data.
@@ -65,12 +66,13 @@ Fresh installations use `~/.local/state/remote-xfer/jobs`.
 
 ## Current validation
 
-On 2026-11-11, `setup` and `doctor` passed for workstation → the first site executor →
-the second site source. A detached the second site `.bashrc` → unique the first site destination job reached
-`COMPLETED`, remained visible after a new controller connection, and matched
-the source SHA-256. The test destinations were removed. This does not validate
-other sites or routes. The project roadmap
-tracks those limits and remaining work.
+On 2026-11-11, `setup` and `doctor` passed for two executor/source pairs.
+The first pair passed detached file, directory, and `--contents` copies with
+SHA-256 verification. The second pair passed a copy into a project filesystem.
+A disposable 256 MiB job was cancelled after 45 MiB reached the destination,
+then retried to `COMPLETED`; independent source and destination hashes matched.
+The job process group exited and the disposable files were removed. The
+project roadmap tracks remaining limits.
 
 Developers can use the [manual remote test guide](docs/manual-testing.md) with
 their own aliases and disposable destinations. `go test ./...` also runs a

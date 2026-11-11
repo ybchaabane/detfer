@@ -82,7 +82,9 @@ removing the disposable tree and both destinations.
 
 Use a disposable larger source file and another unique destination if you
 want to observe `RUNNING` after the submit command exits. Query the job from a
-fresh controller process while it is active. Test `cancel` or `retry` only on
-disposable data, and inspect `status`, both log streams, and checksums before
-cleanup. The small-file procedure above does not prove behavior during an
-active network interruption.
+fresh controller process while it is active. Run `cancel JOB`, confirm that
+the job process group exited, then run `retry JOB` and wait for `COMPLETED`.
+Compare independent source and destination checksums before removing the exact
+test paths. `gc EXECUTOR --dry-run` should report any stale records or
+verification sockets without changing them. This procedure does not simulate
+a machine crash, network failure, quota exhaustion, or permission denial.

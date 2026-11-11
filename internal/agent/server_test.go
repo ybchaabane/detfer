@@ -4,13 +4,34 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
+	"os"
 	"remote-xfer/internal/process"
 	"remote-xfer/internal/protocol"
 	"remote-xfer/internal/store"
 	"strings"
-	"syscall"
 	"testing"
 )
+
+func TestMain(m *testing.M) {
+	if len(os.Args) == 3 && os.Args[1] == "worker" && os.Getenv("SSH_XFER_TEST_STORE") != "" {
+		var signal [1]byte
+		if _, err := io.ReadFull(os.Stdin, signal[:]); err != nil || signal[0] != 1 {
+			os.Exit(2)
+		}
+		jobs := store.New(os.Getenv("SSH_XFER_TEST_STORE"))
+		job, err := jobs.Get(os.Args[2])
+		if err != nil || job.PID == 0 {
+			os.Exit(2)
+		}
+		job.State = store.Completed
+		if jobs.Save(job) != nil {
+			os.Exit(2)
+		}
+		os.Exit(0)
+	}
+	os.Exit(m.Run())
+}
 
 type recordingRunner struct {
 	command process.Command
@@ -34,7 +55,9 @@ func TestServeHandshake(t *testing.T) {
 }
 
 func TestSubmitCreatesPersistedJob(t *testing.T) {
-	server := Server{Store: store.New(t.TempDir()), Executor: "gamma"}
+	root := t.TempDir()
+	t.Setenv("SSH_XFER_TEST_STORE", root)
+	server := Server{Store: store.New(root), Executor: "gamma"}
 	response := server.handle(protocol.Request{ProtocolMajor: 1, Method: "job.submit", Params: protocol.JobSubmit{Executor: "gamma", Spec: protocol.TransferSpec{Engine: "rsync", Source: "alpha:/data/a b", Destination: "/project/a b", ManagedConfig: "/home/u/.config/ssh-xfer/ssh/config"}}})
 	if response.Error != "" {
 		t.Fatal(response.Error)
@@ -46,7 +69,6 @@ func TestSubmitCreatesPersistedJob(t *testing.T) {
 	if job.ID == "" || job.PID == 0 {
 		t.Fatalf("unexpected job: %+v", job)
 	}
-	_ = syscall.Kill(-job.PID, syscall.SIGTERM)
 }
 
 func TestSubmitRejectsUnsafeManagedConfig(t *testing.T) {
@@ -73,7 +95,9 @@ func TestSubmitRejectsExistingDestinationUnlessOverwritten(t *testing.T) {
 
 func TestSubmitAllowsExistingDestinationWithOverwrite(t *testing.T) {
 	destination := t.TempDir()
-	server := Server{Store: store.New(t.TempDir()), Executor: "gamma"}
+	root := t.TempDir()
+	t.Setenv("SSH_XFER_TEST_STORE", root)
+	server := Server{Store: store.New(root), Executor: "gamma"}
 	response := server.handle(protocol.Request{ProtocolMajor: 1, Method: "job.submit", Params: protocol.JobSubmit{
 		Executor: "gamma",
 		Spec: protocol.TransferSpec{
@@ -91,7 +115,6 @@ func TestSubmitAllowsExistingDestinationWithOverwrite(t *testing.T) {
 	if job.ID == "" || job.PID == 0 {
 		t.Fatalf("unexpected job: %+v", job)
 	}
-	_ = syscall.Kill(-job.PID, syscall.SIGTERM)
 }
 
 func TestPreviewRunsDryRunOnExecutor(t *testing.T) {

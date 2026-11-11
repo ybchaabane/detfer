@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"syscall"
 
@@ -136,7 +137,18 @@ func (s Server) submit(response protocol.Response, raw any) protocol.Response {
 	}
 	// Keep the forwarded-agent channel alive while the worker starts rsync and
 	// establishes its second-hop SSH authentication.
-	s.waitForWorkerReady(id)
+	if err := s.waitForWorkerReady(id); err != nil {
+		job, _ = s.Store.Get(id)
+		if job.PID > 0 {
+			_ = syscall.Kill(-job.PID, syscall.SIGTERM)
+		}
+		job.State = store.Failed
+		job.Error = err.Error()
+		job.UpdatedAt = time.Now()
+		_ = s.Store.Save(job)
+		response.Error = err.Error()
+		return response
+	}
 	job, _ = s.Store.Get(id)
 	return result(response, job)
 }
@@ -197,14 +209,21 @@ func (s Server) launch(job store.Job) error {
 		return err
 	}
 	cmd := exec.Command(executable, "worker", job.ID)
-	cmd.Stdin = nil
+	readyReader, readyWriter, err := os.Pipe()
+	if err != nil {
+		return err
+	}
+	defer readyReader.Close()
+	defer readyWriter.Close()
+	cmd.Stdin = readyReader
+	cmd.Env = append(os.Environ(), "SSH_XFER_WORKER_START_GATE=1")
 	stdout, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
 	if err != nil {
 		return err
 	}
 	defer stdout.Close()
 	cmd.Stdout = stdout
-	stderr, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
+	stderr, err := os.OpenFile(filepath.Join(s.Store.Root, job.ID, "stderr.log"), os.O_WRONLY|os.O_APPEND, 0600)
 	if err != nil {
 		return err
 	}
@@ -221,27 +240,34 @@ func (s Server) launch(job store.Job) error {
 	current.PID = cmd.Process.Pid
 	current.UpdatedAt = time.Now()
 	if err := s.Store.Save(current); err != nil {
+		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM)
 		return err
 	}
-	return s.Store.AppendEvent(job.ID, store.Event{Time: time.Now(), Type: "worker_started", Message: fmt.Sprintf("pid=%d", current.PID)})
+	if err := s.Store.AppendEvent(job.ID, store.Event{Time: time.Now(), Type: "worker_started", Message: fmt.Sprintf("pid=%d", current.PID)}); err != nil {
+		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM)
+		return err
+	}
+	_, err = readyWriter.Write([]byte{1})
+	return err
 }
 
-func (s Server) waitForWorkerReady(id string) {
-	deadline := time.Now().Add(2 * time.Second)
+func (s Server) waitForWorkerReady(id string) error {
+	deadline := time.Now().Add(10 * time.Second)
 	for time.Now().Before(deadline) {
 		job, err := s.Store.Get(id)
 		if err != nil {
-			return
+			return err
 		}
 		if job.State == store.Running || job.State == store.Verifying || job.State == store.Completed || job.State == store.Failed || job.State == store.AuthRequired {
 			// Give the child a short grace period after Start so the forwarded
 			// agent can complete the inner SSH authentication before the RPC
 			// channel is allowed to close.
 			time.Sleep(750 * time.Millisecond)
-			return
+			return nil
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
+	return fmt.Errorf("worker did not become ready within 10 seconds")
 }
 func (s Server) list(response protocol.Response) protocol.Response {
 	if s.Store == nil {

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"path"
 	"path/filepath"
@@ -52,6 +53,12 @@ func main() {
 		return
 	}
 	if len(os.Args) == 3 && os.Args[1] == "worker" {
+		if os.Getenv("SSH_XFER_WORKER_START_GATE") == "1" {
+			var signal [1]byte
+			if _, err := io.ReadFull(os.Stdin, signal[:]); err != nil || signal[0] != 1 {
+				fatal(errors.New("worker startup signal was not received"))
+			}
+		}
 		home, err := os.UserHomeDir()
 		if err != nil {
 			fatal(err)

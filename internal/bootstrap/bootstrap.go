@@ -2,11 +2,14 @@ package bootstrap
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 
 	"remote-xfer/internal/bootstrap/install"
 	"remote-xfer/internal/bootstrap/sshconfig"
@@ -52,8 +55,17 @@ func (s Service) Setup(ctx context.Context, executor model.Node, targets []Targe
 	if err != nil {
 		return err
 	}
-	versioned, current := install.Paths(home, s.Version, toolName)
-	if err := s.installAt(ctx, executor, versioned, current); err != nil {
+	binary, err := os.ReadFile(s.Binary)
+	if err != nil {
+		return fmt.Errorf("read runtime: %w", err)
+	}
+	digest := sha256.Sum256(binary)
+	identity := s.Version + "-" + hex.EncodeToString(digest[:8])
+	if !regexp.MustCompile(`^[A-Za-z0-9._-]+$`).MatchString(identity) {
+		return fmt.Errorf("unsafe runtime version %q", s.Version)
+	}
+	versioned, current := install.Paths(home, identity, toolName)
+	if err := s.installAt(ctx, executor, versioned, current, hex.EncodeToString(digest[:])); err != nil {
 		return err
 	}
 	if err := s.configureTargets(ctx, executor, home, targets); err != nil {
@@ -146,18 +158,25 @@ func (s Service) remotePlatform(ctx context.Context, node model.Node) (string, e
 	return install.Platform(osName, arch)
 }
 
-func (s Service) installAt(ctx context.Context, node model.Node, versioned, current string) error {
+func (s Service) installAt(ctx context.Context, node model.Node, versioned, current, digest string) error {
 	if !safePath.MatchString(versioned) || !safePath.MatchString(current) {
 		return fmt.Errorf("unsafe generated installation path")
 	}
-	tmp := versioned + ".tmp"
+	tmp := fmt.Sprintf("%s.tmp.%d", versioned, time.Now().UnixNano())
+	link := fmt.Sprintf("%s.tmp.%d", current, time.Now().UnixNano())
 	if _, err := s.Runner.Run(ctx, endpoint.Command(node, "mkdir", "-p", filepath.Dir(versioned))); err != nil {
 		return fmt.Errorf("create runtime directory: %w", err)
 	}
 	if err := s.copy(ctx, s.Binary, node.SSH+":"+tmp); err != nil {
 		return fmt.Errorf("upload runtime: %w", err)
 	}
-	command := "mkdir -p -- " + shellQuote(filepath.Dir(versioned)) + " && chmod 700 -- " + shellQuote(tmp) + " && " + shellQuote(tmp) + " version --json && mv -f -- " + shellQuote(tmp) + " " + shellQuote(versioned) + " && ln -sfn -- " + shellQuote(versioned) + " " + shellQuote(current)
+	command := "set -e; chmod 700 -- " + shellQuote(tmp) +
+		"; printf '%s  %s\\n' " + shellQuote(digest) + " " + shellQuote(tmp) + " | sha256sum -c - >/dev/null" +
+		"; " + shellQuote(tmp) + " version --json >/dev/null" +
+		"; if test -e " + shellQuote(versioned) + "; then printf '%s  %s\\n' " + shellQuote(digest) + " " + shellQuote(versioned) + " | sha256sum -c - >/dev/null; rm -- " + shellQuote(tmp) + "; else mv -- " + shellQuote(tmp) + " " + shellQuote(versioned) + "; fi" +
+		"; mkdir -p -- " + shellQuote(filepath.Dir(current)) +
+		"; ln -s -- " + shellQuote(versioned) + " " + shellQuote(link) +
+		"; mv -Tf -- " + shellQuote(link) + " " + shellQuote(current)
 	if _, err := s.Runner.Run(ctx, endpoint.Command(node, "sh", "-c", shellQuote(command))); err != nil {
 		return fmt.Errorf("validate and activate runtime: %w", err)
 	}

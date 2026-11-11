@@ -2,6 +2,8 @@ package bootstrap
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"remote-xfer/internal/model"
 	"remote-xfer/internal/process"
 	"testing"
@@ -40,7 +42,11 @@ func TestSetupRejectsUnsafeExecutor(t *testing.T) {
 
 func TestSetupValidatesInstalledRuntime(t *testing.T) {
 	runner := &recordingRunner{}
-	err := (Service{Runner: runner, Version: "0.1.0", Binary: "dist/remote-xfer"}).Setup(context.Background(), model.Node{SSH: "gamma"}, nil)
+	binary := filepath.Join(t.TempDir(), "remote-xfer")
+	if err := os.WriteFile(binary, []byte("test executable"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	err := (Service{Runner: runner, Version: "0.1.0", Binary: binary}).Setup(context.Background(), model.Node{SSH: "gamma"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

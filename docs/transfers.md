@@ -57,7 +57,28 @@ ssh-xfer tui --executor gamma
 Some rsync versions or failures may not provide a total size; raw logs remain
 the authoritative diagnostic output in that case.
 
-`COMPLETED` records a successful rsync exit. The brief `VERIFYING` state does
-not currently compare source and destination checksums; verify important
-copies independently. A detached job can be queried through a new controller
-connection with `status JOB`, and its output is available with `logs JOB`.
+`COMPLETED` records a successful rsync exit. A detached job can be queried
+through a new controller connection with `status JOB`, and its output is
+available with `logs JOB`.
+
+## SHA-256 verification
+
+Add `--verify` to hash copied files on both remotes after rsync exits:
+
+```bash
+ssh-xfer cp --verify source-work:run42 executor-work:run42
+```
+
+The worker remains in `VERIFYING` until the source and destination manifests
+match. The manifest checks each source-relative path, regular-file SHA-256,
+directory presence, and symlink target. Unrelated destination entries are
+ignored because copies merge rather than delete. `status JOB --json` includes
+the verified counts. A mismatch marks the job `FAILED`; the destination is
+kept for inspection and retry.
+
+Verification is opt-in because it reads all copied regular files again on
+both remotes. The source needs GNU `find` and `sha256sum`. An authenticated
+second-hop SSH session is opened before the controller disconnects and reused
+for the post-copy source manifest. Keep the source stable through verification;
+the tool does not create filesystem snapshots. `--dry-run` only previews the
+copy and does not perform verification.

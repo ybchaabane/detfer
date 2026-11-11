@@ -55,6 +55,7 @@ name below the executor root and confirm it does not exist. Replace `FILE` and
 "$build_dir/ssh-xfer" plan source-test:FILE executor-test:UNIQUE_DESTINATION
 "$build_dir/ssh-xfer" cp --dry-run source-test:FILE executor-test:UNIQUE_DESTINATION
 "$build_dir/ssh-xfer" cp source-test:FILE executor-test:UNIQUE_DESTINATION
+"$build_dir/ssh-xfer" cp --verify source-test:FILE executor-test:ANOTHER_UNIQUE_DESTINATION
 ```
 
 The last command prints a job ID. After it exits, run a new CLI process in the
@@ -70,6 +71,12 @@ Wait for `COMPLETED`, then compare SHA-256 hashes of the exact source and
 destination paths using `sha256sum` on each remote. Check that the destination
 is the unique path you chose. Remove only that test destination after the
 hashes match. The job record remains available for later inspection.
+
+For a directory check, create a disposable source tree with a file, an empty
+directory, and a symlink. Submit it with `--verify` to a unique destination,
+then repeat with `--verify --contents` and a different unique destination.
+Check the verification counts and the resulting directory layouts before
+removing the disposable tree and both destinations.
 
 ## Optional recovery exercise
 

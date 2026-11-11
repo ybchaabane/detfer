@@ -35,21 +35,23 @@ keys. Replace the example node names with those in your config:
 
 Preview a copy, then submit it. A normal `cp` returns a job ID after startup;
 `--foreground` waits for a terminal state.
+Use `--verify` to compare SHA-256 hashes after the copy; this reads every
+copied regular file again on both remotes.
 
 ```bash
 "$build_dir/ssh-xfer" plan SOURCE_LOCATION:path DEST_LOCATION:unique-destination
 "$build_dir/ssh-xfer" cp --dry-run SOURCE_LOCATION:path DEST_LOCATION:unique-destination
 "$build_dir/ssh-xfer" cp SOURCE_LOCATION:path DEST_LOCATION:unique-destination
+"$build_dir/ssh-xfer" cp --verify SOURCE_LOCATION:path DEST_LOCATION:another-unique-destination
 "$build_dir/ssh-xfer" jobs --executor DEST_NODE
 "$build_dir/ssh-xfer" status JOB_ID
 "$build_dir/ssh-xfer" logs JOB_ID --stream stderr
 ```
 
 Check the copy at the destination before removing any temporary test data.
-`COMPLETED` means rsync exited successfully; it does not mean `ssh-xfer`
-independently compared source and destination checksums. The current
-`VERIFYING` state is a brief state transition, not a separate verification
-step. See [transfer semantics](docs/transfers.md) for `--contents`,
+`COMPLETED` means rsync exited successfully. With `--verify`, it also means
+the source and destination manifests matched. See
+[transfer semantics](docs/transfers.md) for `--contents`,
 `--overwrite`, retry, and progress behavior.
 
 ## Current validation

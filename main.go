@@ -87,6 +87,8 @@ func main() {
 		runCopy(os.Args[2:])
 	case "jobs":
 		runJobs(os.Args[2:])
+	case "gc":
+		runGC(os.Args[2:])
 	case "status":
 		runStatus(os.Args[2:])
 	case "logs":
@@ -106,7 +108,7 @@ func main() {
 	}
 }
 func usage() {
-	fmt.Println("usage: remote-xfer {version|endpoints|plan|setup|doctor|cp|jobs|status|logs|follow|cancel|retry}")
+	fmt.Println("usage: remote-xfer {version|endpoints|plan|setup|doctor|cp|jobs|gc|status|logs|follow|cancel|retry}")
 }
 func configPath() string {
 	if p := os.Getenv("REMOTE_XFER_CONFIG"); p != "" {
@@ -543,6 +545,46 @@ func runJobs(args []string) {
 	}
 	for _, job := range all {
 		fmt.Printf("%-28s %-16s %s → %s\n", job.ID, job.State, job.Route.Source.Location, job.Route.Destination.Location)
+	}
+}
+
+func runGC(args []string) {
+	fs := flag.NewFlagSet("gc", flag.ExitOnError)
+	dryRun := fs.Bool("dry-run", false, "inspect without changing job state")
+	jsonOut := fs.Bool("json", false, "emit JSON")
+	_ = fs.Parse(flagsFirst(args))
+	if fs.NArg() != 1 {
+		fatal(errors.New("gc requires an executor node"))
+	}
+	c := loadConfig()
+	client, node, err := newJobClient(c, fs.Arg(0))
+	if err != nil {
+		fatal(err)
+	}
+	response, err := client.Call(context.Background(), node, protocol.Request{
+		RequestID: fmt.Sprintf("%d", time.Now().UnixNano()),
+		Method:    "job.gc",
+		Params:    map[string]bool{"dry_run": *dryRun},
+	})
+	if err != nil {
+		fatal(err)
+	}
+	if *jsonOut {
+		fmt.Println(string(response.Result))
+		return
+	}
+	var candidates []struct {
+		JobID  string `json:"job_id"`
+		Action string `json:"action"`
+	}
+	if err := json.Unmarshal(response.Result, &candidates); err != nil {
+		fatal(err)
+	}
+	for _, candidate := range candidates {
+		fmt.Printf("%s: %s\n", candidate.JobID, candidate.Action)
+	}
+	if len(candidates) == 0 {
+		fmt.Println("gc: no stale active jobs")
 	}
 }
 

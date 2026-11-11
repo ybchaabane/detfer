@@ -4,68 +4,94 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
-
-	"remote-xfer/internal/process"
 )
 
-// Session keeps an authenticated second-hop SSH master available after the
-// controller's forwarded agent disconnects. It is used only by verified jobs.
+// Session owns a foreground SSH master. Closing it waits for the child to exit.
 type Session struct {
-	Config string
-	Alias  string
 	Socket string
 	dir    string
-	runner process.Runner
+	cmd    *exec.Cmd
+	done   chan error
 }
 
-func OpenSession(ctx context.Context, runner process.Runner, managedConfig, source string) (*Session, error) {
+func (s *Session) Dir() string {
+	if s == nil {
+		return ""
+	}
+	return s.dir
+}
+
+func OpenSession(ctx context.Context, managedConfig, source string) (*Session, error) {
 	colon := strings.IndexByte(source, ':')
-	if colon <= 0 || runner == nil {
-		return nil, fmt.Errorf("verification needs a remote source and command runner")
+	if colon <= 0 {
+		return nil, fmt.Errorf("verification needs a remote source")
 	}
 	dir, err := os.MkdirTemp("", "remote-xfer-verify-")
 	if err != nil {
 		return nil, err
 	}
 	socket := filepath.Join(dir, "ssh.sock")
-	stdout, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
+	log, err := os.OpenFile(filepath.Join(dir, "startup.log"), os.O_CREATE|os.O_WRONLY, 0600)
 	if err != nil {
-		_ = os.RemoveAll(dir)
+		os.RemoveAll(dir)
 		return nil, err
 	}
-	defer stdout.Close()
-	logPath := filepath.Join(dir, "startup.log")
-	stderr, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY, 0600)
-	if err != nil {
-		_ = os.RemoveAll(dir)
+	cmd := exec.CommandContext(ctx, "ssh", "-T", "-F", managedConfig, "-o", "BatchMode=yes", "-M", "-S", socket, "-N", source[:colon])
+	cmd.Stdout = log
+	cmd.Stderr = log
+	if err := cmd.Start(); err != nil {
+		log.Close()
+		os.RemoveAll(dir)
 		return nil, err
 	}
-	defer stderr.Close()
-	command := process.Command{Program: "ssh", Args: []string{
-		"-T", "-F", managedConfig, "-o", "BatchMode=yes", "-M", "-S", socket,
-		"-o", "ControlPersist=120", "-f", "-N", source[:colon],
-	}, StdoutFile: stdout, StderrFile: stderr}
-	result, err := runner.Run(ctx, command)
-	if err != nil {
-		logData, _ := os.ReadFile(logPath)
-		_ = os.RemoveAll(dir)
-		message := strings.TrimSpace(string(logData) + string(result.Stderr))
-		return nil, fmt.Errorf("establish verification SSH session: %w: %s", err, message)
+	_ = log.Close()
+	s := &Session{Socket: socket, dir: dir, cmd: cmd, done: make(chan error, 1)}
+	go func() { s.done <- cmd.Wait() }()
+	deadline := time.NewTimer(10 * time.Second)
+	defer deadline.Stop()
+	tick := time.NewTicker(50 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		select {
+		case err := <-s.done:
+			logData, _ := os.ReadFile(filepath.Join(dir, "startup.log"))
+			os.RemoveAll(dir)
+			if err == nil {
+				return nil, fmt.Errorf("verification SSH session exited before opening its control socket: %s", strings.TrimSpace(string(logData)))
+			}
+			return nil, fmt.Errorf("establish verification SSH session: %w: %s", err, strings.TrimSpace(string(logData)))
+		case <-deadline.C:
+			_ = s.Close()
+			return nil, fmt.Errorf("verification SSH session did not become ready")
+		case <-ctx.Done():
+			_ = s.Close()
+			return nil, ctx.Err()
+		case <-tick.C:
+			if _, err := os.Stat(socket); err == nil {
+				return s, nil
+			}
+		}
 	}
-	return &Session{Config: managedConfig, Alias: source[:colon], Socket: socket, dir: dir, runner: runner}, nil
 }
 
-func (s *Session) Close() {
+func (s *Session) Close() error {
 	if s == nil {
-		return
+		return nil
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	_, _ = s.runner.Run(ctx, process.Command{Program: "ssh", Args: []string{
-		"-T", "-F", s.Config, "-S", s.Socket, "-O", "exit", s.Alias,
-	}})
-	_ = os.RemoveAll(s.dir)
+	_ = s.cmd.Process.Signal(syscall.SIGTERM)
+	select {
+	case <-s.done:
+		_ = os.RemoveAll(s.dir)
+		return nil
+	case <-time.After(3 * time.Second):
+		_ = s.cmd.Process.Kill()
+		<-s.done
+		_ = os.RemoveAll(s.dir)
+		return fmt.Errorf("verification SSH session required a kill")
+	}
 }

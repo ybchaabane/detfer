@@ -167,6 +167,36 @@ func TestCancelCannotChangeCompletedJob(t *testing.T) {
 	}
 }
 
+func TestGCDetectsVanishedWorkerWithoutSignallingReusedPID(t *testing.T) {
+	jobs := store.New(t.TempDir())
+	id, err := store.NewID("executor")
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().Add(-time.Minute)
+	// The current test process is alive, but its start tick cannot match this record.
+	if err := jobs.Create(store.Job{ID: id, State: store.Running, PID: os.Getpid(), PIDStart: "1", CreatedAt: now, UpdatedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	server := Server{Store: jobs}
+	dry := server.handle(protocol.Request{ProtocolMajor: 1, Method: "job.gc", Params: map[string]bool{"dry_run": true}})
+	if dry.Error != "" || !strings.Contains(string(dry.Result), id) {
+		t.Fatalf("dry run = %+v", dry)
+	}
+	job, err := jobs.Get(id)
+	if err != nil || job.State != store.Running {
+		t.Fatalf("dry run changed job: %+v, %v", job, err)
+	}
+	apply := server.handle(protocol.Request{ProtocolMajor: 1, Method: "job.gc", Params: map[string]bool{"dry_run": false}})
+	if apply.Error != "" {
+		t.Fatal(apply.Error)
+	}
+	job, err = jobs.Get(id)
+	if err != nil || job.State != store.Interrupted {
+		t.Fatalf("gc did not reconcile job: %+v, %v", job, err)
+	}
+}
+
 func TestPreviewRunsDryRunOnExecutor(t *testing.T) {
 	destination := t.TempDir() + "/new"
 	runner := &recordingRunner{result: process.Result{Stdout: []byte("dry-run output\n")}}

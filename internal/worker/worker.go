@@ -28,19 +28,32 @@ func (s Service) Run(ctx context.Context, id string) error {
 	}
 	source, destination, err := ResolvePaths(job.Spec)
 	if err != nil {
-		job.Error = err.Error()
-		job.UpdatedAt = time.Now()
-		_ = s.Store.Save(job)
+		_, _ = s.Store.Update(id, func(j *store.Job) error { j.Error = err.Error(); j.UpdatedAt = time.Now(); return nil })
 		return s.transition(job, store.Failed, "configured path expansion failed")
 	}
 	var session *verify.Session
 	if job.Spec.Verify {
-		session, err = verify.OpenSession(ctx, process.OSRunner{}, job.Spec.ManagedConfig, source)
+		session, err = verify.OpenSession(ctx, job.Spec.ManagedConfig, source)
 		if err != nil {
 			return s.fail(job, err, "verification SSH session failed")
 		}
-		defer session.Close()
+		_, err = s.Store.Update(id, func(j *store.Job) error { j.VerifyDir = session.Dir(); return nil })
+		if err != nil {
+			_ = session.Close()
+			return err
+		}
 	}
+	closeSession := func() error {
+		if session == nil {
+			return nil
+		}
+		owned := session
+		session = nil
+		closeErr := owned.Close()
+		_, updateErr := s.Store.Update(id, func(j *store.Job) error { j.VerifyDir = ""; return nil })
+		return errors.Join(closeErr, updateErr)
+	}
+	defer func() { _ = closeSession() }()
 	options := rsync.Options{Contents: job.Spec.Contents, Progress: true}
 	if session != nil {
 		options.ControlPath = session.Socket
@@ -50,19 +63,22 @@ func (s Service) Run(ctx context.Context, id string) error {
 	cmd.Stdout = progressOutput
 	cmd.Stderr = &logWriter{store: s.Store, id: id, stream: "stderr"}
 	if err := cmd.Start(); err != nil {
+		err = errors.Join(err, closeSession())
 		job, _ = s.Store.Get(id)
-		job.Error = err.Error()
-		job.UpdatedAt = time.Now()
-		_ = s.Store.Save(job)
+		_, _ = s.Store.Update(id, func(j *store.Job) error { j.Error = err.Error(); j.UpdatedAt = time.Now(); return nil })
 		return s.transition(job, store.Failed, "rsync failed to start")
 	}
 	job, _ = s.Store.Get(id)
 	if err := s.transition(job, store.Running, "rsync started"); err != nil {
 		_ = cmd.Process.Kill()
-		return err
+		_ = cmd.Wait()
+		return errors.Join(err, closeSession())
 	}
 	err = cmd.Wait()
 	_ = progressOutput.Flush()
+	if err != nil {
+		err = errors.Join(err, closeSession())
+	}
 	job, getErr := s.Store.Get(id)
 	if getErr != nil {
 		return getErr
@@ -81,12 +97,21 @@ func (s Service) Run(ctx context.Context, id string) error {
 				return nil
 			}
 			if verifyErr != nil {
+				verifyErr = errors.Join(verifyErr, closeSession())
 				return s.fail(job, verifyErr, "SHA-256 verification failed")
 			}
-			job.Verification = &store.Verification{Algorithm: "sha256", Files: summary.Files, Directories: summary.Directories, Symlinks: summary.Symlinks, CheckedAt: time.Now()}
-			job.UpdatedAt = time.Now()
-			if e := s.Store.Save(job); e != nil {
+			_, e := s.Store.Update(id, func(j *store.Job) error {
+				if j.State == store.Verifying {
+					j.Verification = &store.Verification{Algorithm: "sha256", Files: summary.Files, Directories: summary.Directories, Symlinks: summary.Symlinks, CheckedAt: time.Now()}
+					j.UpdatedAt = time.Now()
+				}
+				return nil
+			})
+			if e != nil {
 				return e
+			}
+			if e := closeSession(); e != nil {
+				return s.fail(job, e, "verification SSH cleanup failed")
 			}
 		}
 		job, _ = s.Store.Get(id)
@@ -96,13 +121,18 @@ func (s Service) Run(ctx context.Context, id string) error {
 		return s.transition(job, store.Completed, "transfer completed")
 	}
 	exitCode := 1
-	if exitErr, ok := err.(*exec.ExitError); ok {
+	var exitErr *exec.ExitError
+	if errors.As(err, &exitErr) {
 		exitCode = exitErr.ExitCode()
 	}
-	job.ExitCode = &exitCode
-	job.Error = err.Error()
-	job.UpdatedAt = time.Now()
-	_ = s.Store.Save(job)
+	_, _ = s.Store.Update(id, func(j *store.Job) error {
+		if j.State != store.Cancelled {
+			j.ExitCode = &exitCode
+			j.Error = err.Error()
+			j.UpdatedAt = time.Now()
+		}
+		return nil
+	})
 	if exitCode == 255 {
 		return s.transition(job, store.AuthRequired, "authentication is required before retry")
 	}
@@ -110,9 +140,14 @@ func (s Service) Run(ctx context.Context, id string) error {
 }
 
 func (s Service) fail(job store.Job, err error, message string) error {
-	job.Error = err.Error()
-	job.UpdatedAt = time.Now()
-	if saveErr := s.Store.Save(job); saveErr != nil {
+	_, saveErr := s.Store.Update(job.ID, func(j *store.Job) error {
+		if j.State != store.Cancelled {
+			j.Error = err.Error()
+			j.UpdatedAt = time.Now()
+		}
+		return nil
+	})
+	if saveErr != nil {
 		return saveErr
 	}
 	state := store.Failed
@@ -155,10 +190,20 @@ func ResolvePaths(spec protocol.TransferSpec) (string, string, error) {
 
 func (s Service) transition(job store.Job, to store.State, message string) error {
 	from := job.State
-	job.State = to
-	job.UpdatedAt = time.Now()
-	if err := s.Store.Save(job); err != nil {
+	_, err := s.Store.Update(job.ID, func(j *store.Job) error {
+		if j.State == store.Cancelled || j.State == store.Interrupted {
+			return nil
+		}
+		from = j.State
+		j.State = to
+		j.UpdatedAt = time.Now()
+		return nil
+	})
+	if err != nil {
 		return err
+	}
+	if from == store.Cancelled || from == store.Interrupted {
+		return nil
 	}
 	return s.Store.AppendEvent(job.ID, store.Event{Time: time.Now(), Type: "state_change", From: from, To: to, Message: message})
 }
@@ -203,13 +248,13 @@ func (w *progressWriter) update(line string) {
 	if !ok {
 		return
 	}
-	job, err := w.store.Get(w.id)
-	if err != nil {
-		return
-	}
-	job.Progress = &store.Progress{BytesTransferred: parsed.BytesTransferred, TotalBytes: parsed.TotalBytes, Percent: parsed.Percent, UpdatedAt: time.Now()}
-	job.UpdatedAt = time.Now()
-	_ = w.store.Save(job)
+	_, _ = w.store.Update(w.id, func(job *store.Job) error {
+		if job.State == store.Running {
+			job.Progress = &store.Progress{BytesTransferred: parsed.BytesTransferred, TotalBytes: parsed.TotalBytes, Percent: parsed.Percent, UpdatedAt: time.Now()}
+			job.UpdatedAt = time.Now()
+		}
+		return nil
+	})
 }
 
 func (w *logWriter) Write(p []byte) (int, error) {

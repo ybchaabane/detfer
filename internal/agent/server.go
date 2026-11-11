@@ -54,7 +54,7 @@ func (s Server) handle(request protocol.Request) protocol.Response {
 	}
 	switch request.Method {
 	case "protocol.handshake":
-		return result(response, protocol.Handshake{Version: s.Version, ProtocolMajor: protocol.Major, ProtocolMinor: s.ProtocolMinor, Capabilities: []string{"protocol.handshake", "endpoint.probe", "transfer.preview", "transfer.verify.sha256", "job.submit", "job.list", "job.get", "job.cancel", "job.retry", "log.read"}})
+		return result(response, protocol.Handshake{Version: s.Version, ProtocolMajor: protocol.Major, ProtocolMinor: s.ProtocolMinor, Capabilities: []string{"protocol.handshake", "endpoint.probe", "transfer.preview", "transfer.verify.sha256", "job.submit", "job.list", "job.get", "job.cancel", "job.retry", "job.gc", "log.read"}})
 	case "endpoint.probe":
 		return result(response, map[string]any{"ready": true})
 	case "transfer.preview":
@@ -63,6 +63,8 @@ func (s Server) handle(request protocol.Request) protocol.Response {
 		return s.submit(response, request.Params)
 	case "job.list":
 		return s.list(response)
+	case "job.gc":
+		return s.gc(response, request.Params)
 	case "job.get":
 		return s.get(response, request.Params)
 	case "job.cancel":
@@ -146,17 +148,45 @@ func (s Server) startWorker(job store.Job) (store.Job, error) {
 		return store.Job{}, err
 	}
 	if startErr != nil {
-		if current.PID > 0 {
-			_ = syscall.Kill(-current.PID, syscall.SIGTERM)
+		if current.PID > 0 && current.PIDStart != "" {
+			if start, alive, _ := process.Identity(current.PID); alive && start == current.PIDStart {
+				if err := syscall.Kill(-current.PID, syscall.SIGTERM); err != nil && err != syscall.ESRCH {
+					return current, err
+				}
+				if !waitGroupGone(current.PID, 3*time.Second) {
+					if err := syscall.Kill(-current.PID, syscall.SIGKILL); err != nil && err != syscall.ESRCH {
+						return current, err
+					}
+					if !waitGroupGone(current.PID, 3*time.Second) {
+						return current, fmt.Errorf("worker startup failed and process group remained after SIGKILL: %w", startErr)
+					}
+				}
+			}
+		}
+		if current.PID > 0 && syscall.Kill(-current.PID, 0) != syscall.ESRCH {
+			return current, fmt.Errorf("worker startup failed but process group is still present: %w", startErr)
+		}
+		if err := cleanupVerifyDir(current.VerifyDir); err != nil {
+			return current, err
 		}
 		from := current.State
-		current.State = store.Failed
-		current.Error = startErr.Error()
-		current.UpdatedAt = time.Now()
-		if err := s.Store.Save(current); err != nil {
+		_, err := s.Store.Update(job.ID, func(j *store.Job) error {
+			if !active(j.State) {
+				return nil
+			}
+			from = j.State
+			j.State = store.Failed
+			j.Error = startErr.Error()
+			j.VerifyDir = ""
+			j.UpdatedAt = time.Now()
+			return nil
+		})
+		if err != nil {
 			return store.Job{}, err
 		}
-		_ = s.Store.AppendEvent(job.ID, store.Event{Time: time.Now(), Type: "state_change", From: from, To: store.Failed, Message: "worker startup failed"})
+		if active(from) {
+			_ = s.Store.AppendEvent(job.ID, store.Event{Time: time.Now(), Type: "state_change", From: from, To: store.Failed, Message: "worker startup failed"})
+		}
 		return current, startErr
 	}
 	return current, nil
@@ -242,13 +272,20 @@ func (s Server) launch(job store.Job) error {
 	if err := cmd.Start(); err != nil {
 		return err
 	}
-	current, err := s.Store.Get(job.ID)
-	if err != nil {
-		return err
+	go func() { _ = cmd.Wait() }()
+	start, alive, err := process.Identity(cmd.Process.Pid)
+	if err != nil || !alive {
+		_ = cmd.Process.Kill()
+		if err == nil { err = fmt.Errorf("worker exited before its identity could be recorded") }
+		return fmt.Errorf("identify worker process: %v", err)
 	}
-	current.PID = cmd.Process.Pid
-	current.UpdatedAt = time.Now()
-	if err := s.Store.Save(current); err != nil {
+	current, err := s.Store.Update(job.ID, func(j *store.Job) error {
+		j.PID = cmd.Process.Pid
+		j.PIDStart = start
+		j.UpdatedAt = time.Now()
+		return nil
+	})
+	if err != nil {
 		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM)
 		return err
 	}
@@ -282,6 +319,9 @@ func (s Server) list(response protocol.Response) protocol.Response {
 	if s.Store == nil {
 		return errorResponse(response, "job store is unavailable")
 	}
+	if err := s.reconcile(); err != nil {
+		return errorResponse(response, err.Error())
+	}
 	jobs, err := s.Store.List()
 	if err != nil {
 		return errorResponse(response, err.Error())
@@ -309,6 +349,9 @@ func (s Server) get(response protocol.Response, params any) protocol.Response {
 	if err != nil {
 		return errorResponse(response, err.Error())
 	}
+	if err := s.reconcileOne(id); err != nil {
+		return errorResponse(response, err.Error())
+	}
 	j, err := s.Store.Get(id)
 	if err != nil {
 		return errorResponse(response, err.Error())
@@ -330,17 +373,186 @@ func (s Server) cancel(response protocol.Response, params any) protocol.Response
 	if j.State != store.Submitted && j.State != store.Authenticating && j.State != store.Running && j.State != store.Verifying {
 		return errorResponse(response, "job is not active")
 	}
-	if j.PID > 0 {
-		_ = syscall.Kill(-j.PID, syscall.SIGTERM)
+	if j.PID <= 0 || j.PIDStart == "" {
+		return errorResponse(response, "worker identity unavailable; refusing to signal a bare PID")
+	}
+	start, alive, err := process.Identity(j.PID)
+	if err != nil {
+		return errorResponse(response, err.Error())
+	}
+	if !alive || start != j.PIDStart {
+		return errorResponse(response, "worker identity changed; run gc to reconcile")
+	}
+	if err := syscall.Kill(-j.PID, syscall.SIGTERM); err != nil {
+		return errorResponse(response, err.Error())
+	}
+	if !waitGroupGone(j.PID, 3*time.Second) {
+		if err := syscall.Kill(-j.PID, syscall.SIGKILL); err != nil && err != syscall.ESRCH {
+			return errorResponse(response, err.Error())
+		}
+		if !waitGroupGone(j.PID, 3*time.Second) {
+			return errorResponse(response, "worker process group remained after SIGKILL")
+		}
+	}
+	if err := cleanupVerifyDir(j.VerifyDir); err != nil {
+		return errorResponse(response, fmt.Sprintf("worker stopped but verification socket cleanup failed: %v", err))
 	}
 	from := j.State
-	j.State = store.Cancelled
-	j.UpdatedAt = time.Now()
-	if err := s.Store.Save(j); err != nil {
+	j, err = s.Store.Update(id, func(current *store.Job) error {
+		if current.State == store.Completed { return fmt.Errorf("job completed while cancellation was in progress") }
+		from = current.State
+		current.State = store.Cancelled
+		current.VerifyDir = ""
+		current.UpdatedAt = time.Now()
+		return nil
+	})
+	if err != nil {
 		return errorResponse(response, err.Error())
 	}
 	_ = s.Store.AppendEvent(id, store.Event{Time: time.Now(), Type: "state_change", From: from, To: store.Cancelled, Message: "cancel requested"})
 	return result(response, j)
+}
+func waitGroupGone(pgid int, timeout time.Duration) bool {
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		if err := syscall.Kill(-pgid, 0); err == syscall.ESRCH {
+			return true
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	return syscall.Kill(-pgid, 0) == syscall.ESRCH
+}
+
+func active(state store.State) bool {
+	return state == store.Submitted || state == store.Authenticating || state == store.Running || state == store.Verifying
+}
+
+func (s Server) reconcile() error {
+	jobs, err := s.Store.List()
+	if err != nil {
+		return err
+	}
+	for _, job := range jobs {
+		if err := s.reconcileOne(job.ID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s Server) reconcileOne(id string) error {
+	job, err := s.Store.Get(id)
+	if err != nil {
+		return err
+	}
+	if !active(job.State) || time.Since(job.UpdatedAt) < 2*time.Second {
+		return nil
+	}
+	if job.PID == 0 {
+		return nil
+	}
+	start, alive, err := process.Identity(job.PID)
+	if err != nil {
+		return err
+	}
+	if alive && (job.PIDStart == "" || start == job.PIDStart) {
+		return nil
+	}
+	from := job.State
+	changed := false
+	_, err = s.Store.Update(id, func(j *store.Job) error {
+		if active(j.State) && j.PID == job.PID && j.PIDStart == job.PIDStart {
+			from = j.State
+			j.State = store.Interrupted
+			j.Error = "worker exited without recording a result"
+			j.UpdatedAt = time.Now()
+			changed = true
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	if changed {
+		_ = s.Store.AppendEvent(id, store.Event{Time: time.Now(), Type: "state_change", From: from, To: store.Interrupted, Message: "worker disappeared"})
+		if syscall.Kill(-job.PID, 0) == syscall.ESRCH {
+			if err := cleanupVerifyDir(job.VerifyDir); err != nil {
+				return err
+			}
+			_, _ = s.Store.Update(id, func(j *store.Job) error { j.VerifyDir = ""; return nil })
+		}
+	}
+	return nil
+}
+
+func cleanupVerifyDir(dir string) error {
+	if dir == "" {
+		return nil
+	}
+	base := filepath.Base(dir)
+	if !strings.HasPrefix(base, "remote-xfer-verify-") || dir != filepath.Join(os.TempDir(), base) {
+		return fmt.Errorf("refusing unexpected verification directory %q", dir)
+	}
+	info, err := os.Lstat(dir)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("verification path is not a directory: %q", dir)
+	}
+	return os.RemoveAll(dir)
+}
+
+type gcCandidate struct {
+	JobID  string      `json:"job_id"`
+	State  store.State `json:"state"`
+	Action string      `json:"action"`
+}
+
+func (s Server) gc(response protocol.Response, raw any) protocol.Response {
+	var options struct {
+		DryRun bool `json:"dry_run"`
+	}
+	if data, err := json.Marshal(raw); err == nil {
+		_ = json.Unmarshal(data, &options)
+	}
+	jobs, err := s.Store.List()
+	if err != nil {
+		return errorResponse(response, err.Error())
+	}
+	candidates := []gcCandidate{}
+	for _, job := range jobs {
+		if !active(job.State) && job.VerifyDir != "" && (job.PID <= 0 || syscall.Kill(-job.PID, 0) == syscall.ESRCH) {
+			candidates = append(candidates, gcCandidate{JobID: job.ID, State: job.State, Action: "remove orphaned verification socket"})
+			if !options.DryRun {
+				if err := cleanupVerifyDir(job.VerifyDir); err != nil {
+					return errorResponse(response, err.Error())
+				}
+				_, _ = s.Store.Update(job.ID, func(j *store.Job) error { j.VerifyDir = ""; return nil })
+			}
+			continue
+		}
+		if !active(job.State) || job.PID <= 0 || time.Since(job.UpdatedAt) < 2*time.Second {
+			continue
+		}
+		start, alive, err := process.Identity(job.PID)
+		if err != nil {
+			return errorResponse(response, err.Error())
+		}
+		if alive && (job.PIDStart == "" || start == job.PIDStart) {
+			continue
+		}
+		candidates = append(candidates, gcCandidate{JobID: job.ID, State: job.State, Action: "mark INTERRUPTED; keep partial destination"})
+		if !options.DryRun {
+			if err := s.reconcileOne(job.ID); err != nil {
+				return errorResponse(response, err.Error())
+			}
+		}
+	}
+	return result(response, candidates)
 }
 func (s Server) retry(response protocol.Response, params any) protocol.Response {
 	id, err := paramsJobID(params)
@@ -351,17 +563,24 @@ func (s Server) retry(response protocol.Response, params any) protocol.Response 
 	if err != nil {
 		return errorResponse(response, err.Error())
 	}
-	if j.State != store.Failed && j.State != store.AuthRequired && j.State != store.Interrupted {
+	if j.State != store.Failed && j.State != store.AuthRequired && j.State != store.Interrupted && j.State != store.Cancelled {
 		return errorResponse(response, "job is not retryable")
 	}
 	from := j.State
-	j.State = store.Submitted
-	j.Error = ""
-	j.ExitCode = nil
-	j.Verification = nil
-	j.PID = 0
-	j.UpdatedAt = time.Now()
-	if err := s.Store.Save(j); err != nil {
+	j, err = s.Store.Update(id, func(current *store.Job) error {
+		if current.State != store.Failed && current.State != store.AuthRequired && current.State != store.Interrupted && current.State != store.Cancelled {
+			return fmt.Errorf("job is not retryable")
+		}
+		current.State = store.Submitted
+		current.Error = ""
+		current.ExitCode = nil
+		current.Verification = nil
+		current.PID = 0
+		current.PIDStart = ""
+		current.UpdatedAt = time.Now()
+		return nil
+	})
+	if err != nil {
 		return errorResponse(response, err.Error())
 	}
 	_ = s.Store.AppendEvent(id, store.Event{Time: time.Now(), Type: "state_change", From: from, To: store.Submitted, Message: "retry requested"})

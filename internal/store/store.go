@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"syscall"
 	"time"
 
 	"remote-xfer/internal/model"
@@ -38,6 +39,8 @@ type Job struct {
 	WorkerVersion string                `json:"worker_version"`
 	State         State                 `json:"state"`
 	PID           int                   `json:"pid,omitempty"`
+	PIDStart      string                `json:"pid_start,omitempty"`
+	VerifyDir     string                `json:"verify_dir,omitempty"`
 	ExitCode      *int                  `json:"exit_code,omitempty"`
 	Error         string                `json:"error,omitempty"`
 	CreatedAt     time.Time             `json:"created_at"`
@@ -123,6 +126,34 @@ func (s *FileStore) Save(job Job) error {
 	}
 	return atomicJSON(filepath.Join(d, "job.json"), job)
 }
+
+// Update serializes read-modify-write operations across agent and worker processes.
+func (s *FileStore) Update(id string, change func(*Job) error) (Job, error) {
+	d, err := s.dir(id)
+	if err != nil {
+		return Job{}, err
+	}
+	lock, err := os.OpenFile(filepath.Join(d, "job.lock"), os.O_CREATE|os.O_RDWR, 0600)
+	if err != nil {
+		return Job{}, err
+	}
+	defer lock.Close()
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
+		return Job{}, err
+	}
+	defer syscall.Flock(int(lock.Fd()), syscall.LOCK_UN)
+	job, err := s.Get(id)
+	if err != nil {
+		return Job{}, err
+	}
+	if err := change(&job); err != nil {
+		return Job{}, err
+	}
+	if err := atomicJSON(filepath.Join(d, "job.json"), job); err != nil {
+		return Job{}, err
+	}
+	return job, nil
+}
 func (s *FileStore) Get(id string) (Job, error) {
 	d, err := s.dir(id)
 	if err != nil {
@@ -199,9 +230,7 @@ func (s *FileStore) AppendLog(id, stream string, data []byte) error {
 	}
 	if int64(len(data))+info.Size() > maxLog {
 		data = data[:maxLog-info.Size()]
-		job, _ := s.Get(id)
-		job.LogTruncated = true
-		_ = s.Save(job)
+		_, _ = s.Update(id, func(job *Job) error { job.LogTruncated = true; return nil })
 	}
 	_, err = f.Write(data)
 	return err
@@ -237,8 +266,21 @@ func atomicJSON(path string, value any) error {
 	if err != nil {
 		return err
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, append(b, '\n'), 0600); err != nil {
+	f, err := os.CreateTemp(filepath.Dir(path), "job-*.tmp")
+	if err != nil {
+		return err
+	}
+	tmp := f.Name()
+	defer os.Remove(tmp)
+	if err := f.Chmod(0600); err != nil {
+		f.Close()
+		return err
+	}
+	if _, err := f.Write(append(b, '\n')); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
 		return err
 	}
 	return os.Rename(tmp, path)

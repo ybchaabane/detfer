@@ -1,0 +1,81 @@
+# Manual test with real SSH remotes
+
+Use two remotes that you can already reach from the controller. The destination
+remote is the executor and must be able to SSH to the source with a forwarded
+agent. This procedure uses a small existing source file and a unique new
+destination. It does not modify the source.
+
+## Prepare
+
+1. Confirm both SSH aliases work from the controller, their host keys are in
+   `~/.ssh/known_hosts`, and the required keys are loaded in `ssh-agent`.
+2. Create a config with your own aliases, public key paths, and writable roots.
+   Keep personal paths in your local config, outside this repository. For
+   example:
+
+   ```toml
+   [nodes.source]
+   ssh = "SOURCE_SSH_ALIAS"
+   public_key = "~/.ssh/SOURCE_PUBLIC_KEY.pub"
+
+   [nodes.executor]
+   ssh = "EXECUTOR_SSH_ALIAS"
+   public_key = "~/.ssh/EXECUTOR_PUBLIC_KEY.pub"
+   forward_agent = true
+
+   [locations.source-test]
+   type = "filesystem"
+   node = "source"
+   root = "/ABSOLUTE/SOURCE/TEST/ROOT"
+
+   [locations.executor-test]
+   type = "filesystem"
+   node = "executor"
+   root = "/ABSOLUTE/EXECUTOR/TEST/ROOT"
+   ```
+
+3. In the same shell, set `SSH_XFER_CONFIG` to that file and build a static
+   binary into a new temporary directory:
+
+   ```bash
+   export SSH_XFER_CONFIG="$HOME/.config/ssh-xfer/config.toml"
+   build_dir=$(mktemp -d)
+   CGO_ENABLED=0 go build -o "$build_dir/ssh-xfer" .
+   "$build_dir/ssh-xfer" setup executor --targets executor,source --binary "$build_dir/ssh-xfer"
+   "$build_dir/ssh-xfer" doctor executor --targets executor,source
+   ```
+
+## Copy and inspect
+
+Pick a readable file relative to the source root. Choose a unique destination
+name below the executor root and confirm it does not exist. Replace `FILE` and
+`UNIQUE_DESTINATION` in these commands:
+
+```bash
+"$build_dir/ssh-xfer" plan source-test:FILE executor-test:UNIQUE_DESTINATION
+"$build_dir/ssh-xfer" cp --dry-run source-test:FILE executor-test:UNIQUE_DESTINATION
+"$build_dir/ssh-xfer" cp source-test:FILE executor-test:UNIQUE_DESTINATION
+```
+
+The last command prints a job ID. After it exits, run a new CLI process in the
+same shell to check the persisted job:
+
+```bash
+"$build_dir/ssh-xfer" status JOB_ID
+"$build_dir/ssh-xfer" logs JOB_ID --stream stderr
+"$build_dir/ssh-xfer" logs JOB_ID --stream stdout
+```
+
+Wait for `COMPLETED`, then compare SHA-256 hashes of the exact source and
+destination paths using `sha256sum` on each remote. Check that the destination
+is the unique path you chose. Remove only that test destination after the
+hashes match. The job record remains available for later inspection.
+
+## Optional recovery exercise
+
+Use a disposable larger source file and another unique destination if you
+want to observe `RUNNING` after the submit command exits. Query the job from a
+fresh controller process while it is active. Test `cancel` or `retry` only on
+disposable data, and inspect `status`, both log streams, and checksums before
+cleanup. The small-file procedure above does not prove behavior during an
+active network interruption.

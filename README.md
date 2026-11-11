@@ -60,3 +60,7 @@ the second site source. A detached the second site `.bashrc` → unique the firs
 the source SHA-256. The test destinations were removed. This does not validate
 other sites or routes. The project roadmap
 tracks those limits and remaining work.
+
+Developers can use the [manual remote test guide](docs/manual-testing.md) with
+their own aliases and disposable destinations. `go test ./...` also runs a
+synthetic detached transfer without SSH hosts.

@@ -6,12 +6,30 @@ The configuration is TOML with separate node and location definitions:
 [nodes.gamma]
 ssh = "transfer.gamma"
 forward_agent = true
+public_key = "~/.ssh/id_ed25519_gamma.pub"
+
+[nodes.alpha]
+ssh = "alpha"
+public_key = "~/.ssh/id_ed25519_alpha.pub"
 
 [locations.gamma-project]
 type = "filesystem"
 node = "gamma"
 root = "/project/example"
+
+[locations.alpha-work]
+type = "filesystem"
+node = "alpha"
+root = "/work/example"
 ```
+
+The destination node is the executor for the currently supported route and
+needs `forward_agent = true` so its worker can authenticate to the source.
+`public_key` selects an identity already loaded in the controller's SSH agent;
+only the public key is installed on the executor. `setup` also needs verified
+host-key records for its targets in the controller's `~/.ssh/known_hosts`.
+Omitting `forward_agent` defaults to false and makes `doctor` fail its
+second-hop checks.
 
 Filesystem roots may use environment variables provided by the machine where
 the transfer worker runs. This is useful on HPC systems that expose project

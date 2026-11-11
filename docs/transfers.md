@@ -56,3 +56,8 @@ ssh-xfer tui --executor gamma
 
 Some rsync versions or failures may not provide a total size; raw logs remain
 the authoritative diagnostic output in that case.
+
+`COMPLETED` records a successful rsync exit. The brief `VERIFYING` state does
+not currently compare source and destination checksums; verify important
+copies independently. A detached job can be queried through a new controller
+connection with `status JOB`, and its output is available with `logs JOB`.

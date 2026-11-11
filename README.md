@@ -1,0 +1,62 @@
+# ssh-xfer
+
+`ssh-xfer` starts rsync transfers between configured remote filesystem locations.
+The destination node runs the worker and pulls from the source over SSH; bulk
+data does not pass through the controller. The current transfer implementation
+supports a remote source and a different executor destination. It does not yet
+support same-node copies or arbitrary multi-hop routes.
+
+## Get started
+
+Requires Go 1.26, OpenSSH, rsync on the remote nodes, and a local SSH agent
+loaded with the identities needed for both hops. Define nodes and filesystem
+locations in `~/.config/ssh-xfer/config.toml` using
+[the configuration guide](docs/configuration.md). The destination node must
+have `forward_agent = true`. `SSH_XFER_CONFIG` can point to another config file.
+
+Build a static binary so the remote install does not depend on the controller's
+glibc version:
+
+```bash
+build_dir=$(mktemp -d)
+CGO_ENABLED=0 go build -o "$build_dir/ssh-xfer" .
+```
+
+The source and destination SSH aliases must already work from the controller,
+and their host keys must be in the controller's `~/.ssh/known_hosts`. Setup
+installs the runtime and a tool-owned SSH configuration on the executor. It
+copies public key selectors and known host records; it never uploads private
+keys. Replace the example node names with those in your config:
+
+```bash
+"$build_dir/ssh-xfer" setup DEST_NODE --targets DEST_NODE,SOURCE_NODE --binary "$build_dir/ssh-xfer"
+"$build_dir/ssh-xfer" doctor DEST_NODE --targets DEST_NODE,SOURCE_NODE
+```
+
+Preview a copy, then submit it. A normal `cp` returns a job ID after startup;
+`--foreground` waits for a terminal state.
+
+```bash
+"$build_dir/ssh-xfer" plan SOURCE_LOCATION:path DEST_LOCATION:unique-destination
+"$build_dir/ssh-xfer" cp --dry-run SOURCE_LOCATION:path DEST_LOCATION:unique-destination
+"$build_dir/ssh-xfer" cp SOURCE_LOCATION:path DEST_LOCATION:unique-destination
+"$build_dir/ssh-xfer" jobs --executor DEST_NODE
+"$build_dir/ssh-xfer" status JOB_ID
+"$build_dir/ssh-xfer" logs JOB_ID --stream stderr
+```
+
+Check the copy at the destination before removing any temporary test data.
+`COMPLETED` means rsync exited successfully; it does not mean `ssh-xfer`
+independently compared source and destination checksums. The current
+`VERIFYING` state is a brief state transition, not a separate verification
+step. See [transfer semantics](docs/transfers.md) for `--contents`,
+`--overwrite`, retry, and progress behavior.
+
+## Current validation
+
+On 2026-11-11, `setup` and `doctor` passed for workstation → the first site executor →
+the second site source. A detached the second site `.bashrc` → unique the first site destination job reached
+`COMPLETED`, remained visible after a new controller connection, and matched
+the source SHA-256. The test destinations were removed. This does not validate
+other sites or routes. The project roadmap
+tracks those limits and remaining work.

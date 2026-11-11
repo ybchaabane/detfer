@@ -19,7 +19,7 @@ func (f fakeBackend) Retry(context.Context, string) (store.Job, error)  { return
 func (f fakeBackend) Logs(context.Context, string) (string, error)      { return "log", nil }
 func TestModelRendersJobs(t *testing.T) {
 	m := New(fakeBackend{jobs: []store.Job{{ID: "gamma:abc", State: store.Running}}})
-	if !strings.Contains(m.View(), "ssh-xfer jobs") {
+	if !strings.Contains(m.View(), "remote-xfer jobs") {
 		t.Fatal("missing title")
 	}
 }

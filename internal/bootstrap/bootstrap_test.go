@@ -32,7 +32,7 @@ func TestShellQuote(t *testing.T) {
 	}
 }
 func TestSetupRejectsUnsafeExecutor(t *testing.T) {
-	err := (Service{Runner: &recordingRunner{}, Version: "0.1.0", Binary: "dist/ssh-xfer"}).Setup(context.Background(), model.Node{SSH: "bad;host"}, nil)
+	err := (Service{Runner: &recordingRunner{}, Version: "0.1.0", Binary: "dist/remote-xfer"}).Setup(context.Background(), model.Node{SSH: "bad;host"}, nil)
 	if err == nil {
 		t.Fatal("expected unsafe alias error")
 	}
@@ -40,7 +40,7 @@ func TestSetupRejectsUnsafeExecutor(t *testing.T) {
 
 func TestSetupValidatesInstalledRuntime(t *testing.T) {
 	runner := &recordingRunner{}
-	err := (Service{Runner: runner, Version: "0.1.0", Binary: "dist/ssh-xfer"}).Setup(context.Background(), model.Node{SSH: "gamma"}, nil)
+	err := (Service{Runner: runner, Version: "0.1.0", Binary: "dist/remote-xfer"}).Setup(context.Background(), model.Node{SSH: "gamma"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -17,6 +17,6 @@ func Platform(unameS, unameM string) (string, error) {
 	}
 }
 func Paths(home, version, tool string) (versioned, current string) {
-	base := home + "/.local/libexec/ssh-xfer"
+	base := home + "/.local/libexec/remote-xfer"
 	return base + "/versions/" + version + "/" + tool, home + "/.local/bin/" + tool
 }

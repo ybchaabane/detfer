@@ -225,7 +225,7 @@ func (s Server) launch(job store.Job) error {
 	defer readyReader.Close()
 	defer readyWriter.Close()
 	cmd.Stdin = readyReader
-	cmd.Env = append(os.Environ(), "SSH_XFER_WORKER_START_GATE=1")
+	cmd.Env = append(os.Environ(), "REMOTE_XFER_WORKER_START_GATE=1")
 	stdout, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
 	if err != nil {
 		return err

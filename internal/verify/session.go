@@ -26,7 +26,7 @@ func OpenSession(ctx context.Context, runner process.Runner, managedConfig, sour
 	if colon <= 0 || runner == nil {
 		return nil, fmt.Errorf("verification needs a remote source and command runner")
 	}
-	dir, err := os.MkdirTemp("", "ssh-xfer-verify-")
+	dir, err := os.MkdirTemp("", "remote-xfer-verify-")
 	if err != nil {
 		return nil, err
 	}

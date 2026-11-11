@@ -29,7 +29,7 @@ func TestSyntheticDetachedTransfer(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(sourceRoot, "payload"), payload, 0600); err != nil {
 		t.Fatal(err)
 	}
-	binary := filepath.Join(executorHome, ".local/bin/ssh-xfer")
+	binary := filepath.Join(executorHome, ".local/bin/remote-xfer")
 	build := exec.Command("go", "build", "-o", binary, ".")
 	if output, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("build synthetic runtime: %v: %s", err, output)
@@ -45,7 +45,7 @@ while [ "$#" -gt 0 ]; do
 done
 case "$1" in executor|source) ;; *) exit 2 ;; esac
 shift
-export HOME="$SSH_XFER_SYNTH_HOME"
+export HOME="$REMOTE_XFER_SYNTH_HOME"
 [ "$#" -eq 0 ] && exit 0
 exec sh -c "$*"
 `
@@ -65,8 +65,8 @@ if [ "$dry_run" -eq 1 ]; then
 else
   case "$source_path" in
     */retry-payload)
-      if [ ! -e "$SSH_XFER_SYNTH_HOME/retry-mark" ]; then
-        : > "$SSH_XFER_SYNTH_HOME/retry-mark"
+      if [ ! -e "$REMOTE_XFER_SYNTH_HOME/retry-mark" ]; then
+        : > "$REMOTE_XFER_SYNTH_HOME/retry-mark"
         exit 12
       fi ;;
     */slow-payload) sleep 3 ;;
@@ -98,14 +98,14 @@ fi
 	if err := os.WriteFile(configPath, []byte(config), 0600); err != nil {
 		t.Fatal(err)
 	}
-	env := append(os.Environ(), "PATH="+binDir+":"+os.Getenv("PATH"), "SSH_XFER_CONFIG="+configPath, "SSH_XFER_SYNTH_HOME="+executorHome)
+	env := append(os.Environ(), "PATH="+binDir+":"+os.Getenv("PATH"), "REMOTE_XFER_CONFIG="+configPath, "REMOTE_XFER_SYNTH_HOME="+executorHome)
 	run := func(args ...string) []byte {
 		t.Helper()
 		cmd := exec.Command(binary, args...)
 		cmd.Env = env
 		output, err := cmd.CombinedOutput()
 		if err != nil {
-			t.Fatalf("ssh-xfer %v: %v: %s", args, err, output)
+			t.Fatalf("remote-xfer %v: %v: %s", args, err, output)
 		}
 		return output
 	}

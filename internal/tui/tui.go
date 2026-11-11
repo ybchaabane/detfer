@@ -396,7 +396,7 @@ func (m Model) View() string {
 		b.WriteString("\nesc/q: back\n")
 		return b.String()
 	}
-	b.WriteString("ssh-xfer jobs [filter: " + m.filter + "]\n\n")
+	b.WriteString("remote-xfer jobs [filter: " + m.filter + "]\n\n")
 	if m.loading {
 		b.WriteString("loading...\n")
 	} else if len(m.jobs) == 0 {

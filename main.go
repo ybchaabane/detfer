@@ -47,13 +47,13 @@ func main() {
 		if err != nil {
 			fatal(err)
 		}
-		if err := (agent.Server{Version: version, Store: store.New(filepath.Join(home, ".local/state/ssh-xfer/jobs")), Executor: executor}).Serve(os.Stdin, os.Stdout); err != nil {
+		if err := (agent.Server{Version: version, Store: store.New(jobStoreRoot(home)), Executor: executor}).Serve(os.Stdin, os.Stdout); err != nil {
 			fatal(err)
 		}
 		return
 	}
 	if len(os.Args) == 3 && os.Args[1] == "worker" {
-		if os.Getenv("SSH_XFER_WORKER_START_GATE") == "1" {
+		if os.Getenv("REMOTE_XFER_WORKER_START_GATE") == "1" {
 			var signal [1]byte
 			if _, err := io.ReadFull(os.Stdin, signal[:]); err != nil || signal[0] != 1 {
 				fatal(errors.New("worker startup signal was not received"))
@@ -63,7 +63,7 @@ func main() {
 		if err != nil {
 			fatal(err)
 		}
-		if err := (worker.Service{Store: store.New(filepath.Join(home, ".local/state/ssh-xfer/jobs"))}).Run(context.Background(), os.Args[2]); err != nil {
+		if err := (worker.Service{Store: store.New(jobStoreRoot(home))}).Run(context.Background(), os.Args[2]); err != nil {
 			fatal(err)
 		}
 		return
@@ -106,16 +106,41 @@ func main() {
 	}
 }
 func usage() {
-	fmt.Println("usage: ssh-xfer {version|endpoints|plan|setup|doctor|cp|jobs|status|logs|follow|cancel|retry}")
+	fmt.Println("usage: remote-xfer {version|endpoints|plan|setup|doctor|cp|jobs|status|logs|follow|cancel|retry}")
 }
 func configPath() string {
+	if p := os.Getenv("REMOTE_XFER_CONFIG"); p != "" {
+		return p
+	}
 	if p := os.Getenv("SSH_XFER_CONFIG"); p != "" {
 		return p
 	}
 	if d, err := os.UserConfigDir(); err == nil {
-		return filepath.Join(d, "ssh-xfer", "config.toml")
+		current := filepath.Join(d, "remote-xfer", "config.toml")
+		if _, err := os.Stat(current); err == nil || !errors.Is(err, os.ErrNotExist) {
+			return current
+		}
+		legacy := filepath.Join(d, "ssh-xfer", "config.toml")
+		if _, err := os.Stat(legacy); err == nil {
+			return legacy
+		}
+		return current
 	}
 	return "config.toml"
+}
+
+// Existing pre-rename jobs remain visible until their state is migrated.
+// Fresh installations use the remote-xfer state directory.
+func jobStoreRoot(home string) string {
+	current := filepath.Join(home, ".local/state/remote-xfer/jobs")
+	if _, err := os.Stat(current); err == nil || !errors.Is(err, os.ErrNotExist) {
+		return current
+	}
+	legacy := filepath.Join(home, ".local/state/ssh-xfer/jobs")
+	if _, err := os.Stat(legacy); err == nil {
+		return legacy
+	}
+	return current
 }
 func loadConfig() config.Config {
 	c, err := config.Load(configPath())
@@ -440,12 +465,12 @@ func buildTransfer(ctx context.Context, c config.Config, source, destination str
 	options.Engine = route.Engine
 	options.Source = sourceLoc.Node + ":" + sourcePath
 	options.Destination = destinationPath
-	options.ManagedConfig = path.Join(home, ".config/ssh-xfer/ssh/config")
+	options.ManagedConfig = path.Join(home, ".config/remote-xfer/ssh/config")
 	options.SourceRoot = sourceLoc.Root
 	options.SourcePath = route.Source.Path
 	options.DestinationRoot = destLoc.Root
 	options.DestinationPath = route.Destination.Path
-	client := agent.Client{Runner: process.OSRunner{}, AgentPath: path.Join(home, ".local/bin/ssh-xfer")}
+	client := agent.Client{Runner: process.OSRunner{}, AgentPath: path.Join(home, ".local/bin/remote-xfer")}
 	if options.Verify && !options.DryRun {
 		if err := requireVerificationCapability(ctx, client, executor); err != nil {
 			return agent.Client{}, model.Node{}, model.Route{}, protocol.TransferSpec{}, err
@@ -689,7 +714,7 @@ func newJobClient(c config.Config, name string) (agent.Client, model.Node, error
 	if err != nil {
 		return agent.Client{}, node, err
 	}
-	return agent.Client{Runner: process.OSRunner{}, AgentPath: path.Join(home, ".local/bin/ssh-xfer")}, node, nil
+	return agent.Client{Runner: process.OSRunner{}, AgentPath: path.Join(home, ".local/bin/remote-xfer")}, node, nil
 }
 func clientForJob(c config.Config, id string) (agent.Client, model.Node) {
 	p := strings.IndexByte(id, ':')

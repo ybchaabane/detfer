@@ -325,12 +325,13 @@ func runCopy(args []string) {
 	dryRun := fs.Bool("dry-run", false, "preview the transfer without creating a job")
 	overwrite := fs.Bool("overwrite", false, "allow an existing destination")
 	contents := fs.Bool("contents", false, "copy directory contents instead of the directory itself")
+	verifyCopy := fs.Bool("verify", false, "compare SHA-256 manifests after copying")
 	_ = fs.Parse(flagsFirst(args))
 	if fs.NArg() != 2 {
 		fatal(errors.New("cp requires SRC and DST"))
 	}
 	c := loadConfig()
-	options := protocol.TransferSpec{DryRun: *dryRun, Overwrite: *overwrite, Contents: *contents}
+	options := protocol.TransferSpec{DryRun: *dryRun, Overwrite: *overwrite, Contents: *contents, Verify: *verifyCopy}
 	if *dryRun {
 		preview, err := previewTransfer(context.Background(), c, fs.Arg(0), fs.Arg(1), options)
 		if err != nil {
@@ -445,7 +446,29 @@ func buildTransfer(ctx context.Context, c config.Config, source, destination str
 	options.DestinationRoot = destLoc.Root
 	options.DestinationPath = route.Destination.Path
 	client := agent.Client{Runner: process.OSRunner{}, AgentPath: path.Join(home, ".local/bin/ssh-xfer")}
+	if options.Verify && !options.DryRun {
+		if err := requireVerificationCapability(ctx, client, executor); err != nil {
+			return agent.Client{}, model.Node{}, model.Route{}, protocol.TransferSpec{}, err
+		}
+	}
 	return client, executor, route, options, nil
+}
+
+func requireVerificationCapability(ctx context.Context, client agent.Client, executor model.Node) error {
+	response, err := client.Call(ctx, executor, protocol.Request{RequestID: fmt.Sprintf("%d", time.Now().UnixNano()), Method: "protocol.handshake", Params: map[string]any{}})
+	if err != nil {
+		return fmt.Errorf("check remote verification support: %w", err)
+	}
+	var handshake protocol.Handshake
+	if err := json.Unmarshal(response.Result, &handshake); err != nil {
+		return fmt.Errorf("decode remote capabilities: %w", err)
+	}
+	for _, capability := range handshake.Capabilities {
+		if capability == "transfer.verify.sha256" {
+			return nil
+		}
+	}
+	return errors.New("remote runtime does not support --verify; rerun setup with the current binary")
 }
 
 func printPreview(preview protocol.TransferPreview) {
@@ -715,6 +738,9 @@ func printJob(job store.Job) {
 	fmt.Printf("%s\nstate: %s\nexecutor: %s\nsource: %s\ndestination: %s\n", job.ID, job.State, job.Executor, job.Spec.Source, job.Spec.Destination)
 	if job.Progress != nil {
 		fmt.Printf("progress: %.1f%% (%d/%d bytes)\n", job.Progress.Percent, job.Progress.BytesTransferred, job.Progress.TotalBytes)
+	}
+	if job.Verification != nil {
+		fmt.Printf("verified: %d files, %d directories, %d symlinks (%s)\n", job.Verification.Files, job.Verification.Directories, job.Verification.Symlinks, job.Verification.Algorithm)
 	}
 	if job.Error != "" {
 		fmt.Printf("error: %s\n", job.Error)

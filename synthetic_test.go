@@ -38,13 +38,15 @@ func TestSyntheticDetachedTransfer(t *testing.T) {
 while [ "$#" -gt 0 ]; do
   case "$1" in
     -T) shift ;;
-    -o|-F|-p) shift 2 ;;
+    -o|-F|-p|-S|-O) shift 2 ;;
+    -M|-f|-N) shift ;;
     *) break ;;
   esac
 done
-[ "$1" = executor ] || exit 2
+case "$1" in executor|source) ;; *) exit 2 ;; esac
 shift
 export HOME="$SSH_XFER_SYNTH_HOME"
+[ "$#" -eq 0 ] && exit 0
 exec sh -c "$*"
 `
 	rsyncScript := `#!/bin/sh
@@ -61,7 +63,26 @@ source_path=${1#*:}
 if [ "$dry_run" -eq 1 ]; then
   printf 'synthetic preview\n'
 else
-  cp -- "$source_path" "$2"
+  case "$source_path" in
+    */retry-payload)
+      if [ ! -e "$SSH_XFER_SYNTH_HOME/retry-mark" ]; then
+        : > "$SSH_XFER_SYNTH_HOME/retry-mark"
+        exit 12
+      fi ;;
+    */slow-payload) sleep 3 ;;
+  esac
+  case "$source_path" in
+    */)
+      mkdir -p -- "$2"
+      cp -a -- "${source_path}." "$2/" ;;
+    *)
+      if [ -d "$source_path" ]; then
+        mkdir -p -- "$2"
+        cp -a -- "$source_path" "$2/"
+      else
+        cp -a -- "$source_path" "$2"
+      fi ;;
+  esac
   printf 'synthetic copy complete\n'
 fi
 `
@@ -96,7 +117,7 @@ fi
 		t.Fatalf("dry run created destination: %v", err)
 	}
 	var submitted store.Job
-	if err := json.Unmarshal(run("cp", "--json", "src:payload", "dst:copied"), &submitted); err != nil {
+	if err := json.Unmarshal(run("cp", "--verify", "--json", "src:payload", "dst:copied"), &submitted); err != nil {
 		t.Fatal(err)
 	}
 	if submitted.ID == "" || submitted.PID == 0 {
@@ -119,11 +140,77 @@ fi
 	if reconnected.State != store.Completed || reconnected.PID != submitted.PID {
 		t.Fatalf("reconnected job = %+v, submitted = %+v", reconnected, submitted)
 	}
+	if reconnected.Verification == nil || reconnected.Verification.Files != 1 {
+		t.Fatalf("file verification missing: %+v", reconnected.Verification)
+	}
 	copied, err := os.ReadFile(filepath.Join(destinationRoot, "copied"))
 	if err != nil || !bytes.Equal(copied, payload) {
 		t.Fatalf("copied bytes = %q, err = %v", copied, err)
 	}
 	if output := run("logs", submitted.ID); !strings.Contains(string(output), "synthetic copy complete") {
 		t.Fatalf("missing worker output: %s", output)
+	}
+
+	tree := filepath.Join(sourceRoot, "tree")
+	if err := os.MkdirAll(filepath.Join(tree, "empty"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(tree, "file"), payload, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("file", filepath.Join(tree, "link")); err != nil {
+		t.Fatal(err)
+	}
+	var directoryJob store.Job
+	if err := json.Unmarshal(run("cp", "--verify", "--json", "src:tree", "dst:tree-result"), &directoryJob); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(run("status", directoryJob.ID, "--json"), &directoryJob); err != nil {
+		t.Fatal(err)
+	}
+	if directoryJob.State != store.Completed || directoryJob.Verification == nil || directoryJob.Verification.Files != 1 || directoryJob.Verification.Directories != 2 || directoryJob.Verification.Symlinks != 1 {
+		t.Fatalf("directory verification failed: %+v", directoryJob)
+	}
+	var contentsJob store.Job
+	if err := json.Unmarshal(run("cp", "--verify", "--contents", "--json", "src:tree", "dst:contents-result"), &contentsJob); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(run("status", contentsJob.ID, "--json"), &contentsJob); err != nil {
+		t.Fatal(err)
+	}
+	if contentsJob.State != store.Completed || contentsJob.Verification == nil || contentsJob.Verification.Files != 1 || contentsJob.Verification.Directories != 2 || contentsJob.Verification.Symlinks != 1 {
+		t.Fatalf("contents verification failed: %+v", contentsJob)
+	}
+
+	for _, name := range []string{"retry-payload", "slow-payload"} {
+		if err := os.WriteFile(filepath.Join(sourceRoot, name), payload, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var retryJob store.Job
+	if err := json.Unmarshal(run("cp", "--json", "src:retry-payload", "dst:retried"), &retryJob); err != nil {
+		t.Fatal(err)
+	}
+	if retryJob.State != store.Failed {
+		t.Fatalf("expected synthetic first-attempt failure: %+v", retryJob)
+	}
+	if err := json.Unmarshal(run("retry", retryJob.ID, "--json"), &retryJob); err != nil {
+		t.Fatal(err)
+	}
+	if retryJob.State != store.Completed {
+		t.Fatalf("retry did not complete: %+v", retryJob)
+	}
+	var slowJob store.Job
+	if err := json.Unmarshal(run("cp", "--json", "src:slow-payload", "dst:cancelled"), &slowJob); err != nil {
+		t.Fatal(err)
+	}
+	if slowJob.State != store.Running {
+		t.Fatalf("slow job did not remain active: %+v", slowJob)
+	}
+	if err := json.Unmarshal(run("cancel", slowJob.ID, "--json"), &slowJob); err != nil {
+		t.Fatal(err)
+	}
+	if slowJob.State != store.Cancelled {
+		t.Fatalf("cancel did not persist: %+v", slowJob)
 	}
 }

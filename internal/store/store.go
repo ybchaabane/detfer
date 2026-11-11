@@ -44,6 +44,15 @@ type Job struct {
 	UpdatedAt     time.Time             `json:"updated_at"`
 	LogTruncated  bool                  `json:"log_truncated,omitempty"`
 	Progress      *Progress             `json:"progress,omitempty"`
+	Verification  *Verification         `json:"verification,omitempty"`
+}
+
+type Verification struct {
+	Algorithm   string    `json:"algorithm"`
+	Files       int       `json:"files"`
+	Directories int       `json:"directories"`
+	Symlinks    int       `json:"symlinks"`
+	CheckedAt   time.Time `json:"checked_at"`
 }
 
 type Progress struct {

@@ -40,6 +40,7 @@ type TransferSpec struct {
 	DryRun          bool   `json:"dry_run,omitempty"`
 	Overwrite       bool   `json:"overwrite,omitempty"`
 	Contents        bool   `json:"contents,omitempty"`
+	Verify          bool   `json:"verify,omitempty"`
 	SourceRoot      string `json:"source_root,omitempty"`
 	SourcePath      string `json:"source_path,omitempty"`
 	DestinationRoot string `json:"destination_root,omitempty"`

@@ -59,7 +59,7 @@ func TestTransferFormTogglesDryRunAndPreviews(t *testing.T) {
 	if !m.options.DryRun {
 		t.Fatal("dry-run option was not toggled")
 	}
-	m.focus = 4
+	m.focus = 5
 	updated, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	if cmd == nil {
 		t.Fatal("expected preview command")

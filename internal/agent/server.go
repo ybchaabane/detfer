@@ -54,7 +54,7 @@ func (s Server) handle(request protocol.Request) protocol.Response {
 	}
 	switch request.Method {
 	case "protocol.handshake":
-		return result(response, protocol.Handshake{Version: s.Version, ProtocolMajor: protocol.Major, ProtocolMinor: s.ProtocolMinor, Capabilities: []string{"protocol.handshake", "endpoint.probe", "transfer.preview", "job.submit", "job.list", "job.get", "job.cancel", "job.retry", "log.read"}})
+		return result(response, protocol.Handshake{Version: s.Version, ProtocolMajor: protocol.Major, ProtocolMinor: s.ProtocolMinor, Capabilities: []string{"protocol.handshake", "endpoint.probe", "transfer.preview", "transfer.verify.sha256", "job.submit", "job.list", "job.get", "job.cancel", "job.retry", "log.read"}})
 	case "endpoint.probe":
 		return result(response, map[string]any{"ready": true})
 	case "transfer.preview":
@@ -324,7 +324,13 @@ func (s Server) cancel(response protocol.Response, params any) protocol.Response
 	if err != nil {
 		return errorResponse(response, err.Error())
 	}
-	if j.PID > 0 && (j.State == store.Submitted || j.State == store.Authenticating || j.State == store.Running || j.State == store.Verifying) {
+	if j.State == store.Cancelled {
+		return result(response, j)
+	}
+	if j.State != store.Submitted && j.State != store.Authenticating && j.State != store.Running && j.State != store.Verifying {
+		return errorResponse(response, "job is not active")
+	}
+	if j.PID > 0 {
 		_ = syscall.Kill(-j.PID, syscall.SIGTERM)
 	}
 	from := j.State
@@ -352,6 +358,7 @@ func (s Server) retry(response protocol.Response, params any) protocol.Response 
 	j.State = store.Submitted
 	j.Error = ""
 	j.ExitCode = nil
+	j.Verification = nil
 	j.PID = 0
 	j.UpdatedAt = time.Now()
 	if err := s.Store.Save(j); err != nil {

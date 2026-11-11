@@ -2,6 +2,7 @@ package worker
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os/exec"
 	"strings"
@@ -9,8 +10,10 @@ import (
 
 	"remote-xfer/internal/engine/rsync"
 	"remote-xfer/internal/pathenv"
+	"remote-xfer/internal/process"
 	"remote-xfer/internal/protocol"
 	"remote-xfer/internal/store"
+	"remote-xfer/internal/verify"
 )
 
 type Service struct{ Store *store.FileStore }
@@ -30,7 +33,19 @@ func (s Service) Run(ctx context.Context, id string) error {
 		_ = s.Store.Save(job)
 		return s.transition(job, store.Failed, "configured path expansion failed")
 	}
-	cmd := rsync.RemotePullWithOptions(job.Spec.ManagedConfig, source, destination, rsync.Options{Contents: job.Spec.Contents, Progress: true}).Exec(ctx)
+	var session *verify.Session
+	if job.Spec.Verify {
+		session, err = verify.OpenSession(ctx, process.OSRunner{}, job.Spec.ManagedConfig, source)
+		if err != nil {
+			return s.fail(job, err, "verification SSH session failed")
+		}
+		defer session.Close()
+	}
+	options := rsync.Options{Contents: job.Spec.Contents, Progress: true}
+	if session != nil {
+		options.ControlPath = session.Socket
+	}
+	cmd := rsync.RemotePullWithOptions(job.Spec.ManagedConfig, source, destination, options).Exec(ctx)
 	progressOutput := &progressWriter{store: s.Store, id: id}
 	cmd.Stdout = progressOutput
 	cmd.Stderr = &logWriter{store: s.Store, id: id, stream: "stderr"}
@@ -56,10 +71,28 @@ func (s Service) Run(ctx context.Context, id string) error {
 		return nil
 	}
 	if err == nil {
-		if e := s.transition(job, store.Verifying, "transfer finished; verifying"); e != nil {
-			return e
+		if session != nil {
+			if e := s.transition(job, store.Verifying, "transfer finished; checking SHA-256 manifests"); e != nil {
+				return e
+			}
+			summary, verifyErr := verify.Compare(ctx, process.OSRunner{}, job.Spec.ManagedConfig, source, destination, job.Spec.Contents, session.Socket)
+			job, _ = s.Store.Get(id)
+			if job.State == store.Cancelled {
+				return nil
+			}
+			if verifyErr != nil {
+				return s.fail(job, verifyErr, "SHA-256 verification failed")
+			}
+			job.Verification = &store.Verification{Algorithm: "sha256", Files: summary.Files, Directories: summary.Directories, Symlinks: summary.Symlinks, CheckedAt: time.Now()}
+			job.UpdatedAt = time.Now()
+			if e := s.Store.Save(job); e != nil {
+				return e
+			}
 		}
 		job, _ = s.Store.Get(id)
+		if job.State == store.Cancelled {
+			return nil
+		}
 		return s.transition(job, store.Completed, "transfer completed")
 	}
 	exitCode := 1
@@ -74,6 +107,20 @@ func (s Service) Run(ctx context.Context, id string) error {
 		return s.transition(job, store.AuthRequired, "authentication is required before retry")
 	}
 	return s.transition(job, store.Failed, fmt.Sprintf("rsync exited with code %d", exitCode))
+}
+
+func (s Service) fail(job store.Job, err error, message string) error {
+	job.Error = err.Error()
+	job.UpdatedAt = time.Now()
+	if saveErr := s.Store.Save(job); saveErr != nil {
+		return saveErr
+	}
+	state := store.Failed
+	var exitErr *exec.ExitError
+	if errors.As(err, &exitErr) && exitErr.ExitCode() == 255 {
+		state = store.AuthRequired
+	}
+	return s.transition(job, state, message)
 }
 
 func ResolvePaths(spec protocol.TransferSpec) (string, string, error) {

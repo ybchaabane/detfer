@@ -3,9 +3,10 @@ package rsync
 import "remote-xfer/internal/process"
 
 type Options struct {
-	DryRun   bool
-	Contents bool
-	Progress bool
+	DryRun      bool
+	Contents    bool
+	Progress    bool
+	ControlPath string
 }
 
 // Command builds argv only; paths never pass through a shell.
@@ -28,6 +29,10 @@ func RemotePullWithOptions(managedConfig, source, destination string, options Op
 	if options.Progress {
 		args = append(args, "--info=progress2")
 	}
-	args = append(args, "-e", "ssh -F "+managedConfig, "--", source, destination)
+	remoteShell := "ssh -F " + managedConfig
+	if options.ControlPath != "" {
+		remoteShell += " -S " + options.ControlPath + " -o ControlMaster=auto"
+	}
+	args = append(args, "-e", remoteShell, "--", source, destination)
 	return process.Command{Program: "rsync", Args: args}
 }

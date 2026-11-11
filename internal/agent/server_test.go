@@ -145,6 +145,28 @@ func TestRetryKeepsControlConnectionUntilWorkerReady(t *testing.T) {
 	}
 }
 
+func TestCancelCannotChangeCompletedJob(t *testing.T) {
+	jobs := store.New(t.TempDir())
+	id, err := store.NewID("executor")
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	if err := jobs.Create(store.Job{ID: id, State: store.Completed, CreatedAt: now, UpdatedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	response := (Server{Store: jobs}).handle(protocol.Request{
+		ProtocolMajor: 1, Method: "job.cancel", Params: map[string]string{"job_id": id},
+	})
+	if response.Error == "" {
+		t.Fatal("cancelled a completed job")
+	}
+	job, err := jobs.Get(id)
+	if err != nil || job.State != store.Completed {
+		t.Fatalf("completed job changed: %+v, %v", job, err)
+	}
+}
+
 func TestPreviewRunsDryRunOnExecutor(t *testing.T) {
 	destination := t.TempDir() + "/new"
 	runner := &recordingRunner{result: process.Result{Stdout: []byte("dry-run output\n")}}

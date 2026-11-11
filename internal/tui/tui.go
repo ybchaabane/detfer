@@ -286,9 +286,9 @@ func (m Model) updateForm(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "esc":
 		m.view = jobsView
 	case "tab", "down":
-		m.focus = (m.focus + 1) % 5
+		m.focus = (m.focus + 1) % 6
 	case "up":
-		m.focus = (m.focus + 4) % 5
+		m.focus = (m.focus + 5) % 6
 	case "backspace":
 		if m.focus == 0 && len(m.source) > 0 {
 			m.source = m.source[:len(m.source)-1]
@@ -301,7 +301,7 @@ func (m Model) updateForm(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "enter":
 		if m.focus < 2 {
 			m.focus++
-		} else if m.focus < 4 {
+		} else if m.focus < 5 {
 			m.toggleOption()
 			m.focus++
 		} else if m.source == "" || m.destination == "" {
@@ -330,6 +330,8 @@ func (m *Model) toggleOption() {
 		m.options.Overwrite = !m.options.Overwrite
 	case 4:
 		m.options.Contents = !m.options.Contents
+	case 5:
+		m.options.Verify = !m.options.Verify
 	}
 }
 
@@ -345,6 +347,7 @@ func (m Model) View() string {
 		b.WriteString(check("Dry run", m.options.DryRun, m.focus == 2))
 		b.WriteString(check("Overwrite", m.options.Overwrite, m.focus == 3))
 		b.WriteString(check("Contents", m.options.Contents, m.focus == 4))
+		b.WriteString(check("Verify SHA-256", m.options.Verify, m.focus == 5))
 		if m.loading {
 			b.WriteString("\nworking...\n")
 		} else {
@@ -383,6 +386,9 @@ func (m Model) View() string {
 		b.WriteString(fmt.Sprintf("ID:          %s\nState:       %s\nExecutor:    %s\nSource:      %s\nDestination: %s\n", job.ID, job.State, job.Executor, job.Spec.Source, job.Spec.Destination))
 		if job.Progress != nil {
 			b.WriteString(fmt.Sprintf("Progress:    %.1f%% (%d/%d bytes)\n", job.Progress.Percent, job.Progress.BytesTransferred, job.Progress.TotalBytes))
+		}
+		if job.Verification != nil {
+			b.WriteString(fmt.Sprintf("Verified:    %d files, %d directories, %d symlinks (%s)\n", job.Verification.Files, job.Verification.Directories, job.Verification.Symlinks, job.Verification.Algorithm))
 		}
 		if job.Error != "" {
 			b.WriteString("Error:       " + job.Error + "\n")

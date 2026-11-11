@@ -8,11 +8,13 @@ import (
 )
 
 type Command struct {
-	Program string
-	Args    []string
-	Env     []string
-	Dir     string
-	Stdin   []byte
+	Program    string
+	Args       []string
+	Env        []string
+	Dir        string
+	Stdin      []byte
+	StdoutFile *os.File
+	StderrFile *os.File
 }
 
 func (c Command) Exec(ctx context.Context) *exec.Cmd {
@@ -39,6 +41,16 @@ type OSRunner struct{}
 
 func (OSRunner) Run(ctx context.Context, command Command) (Result, error) {
 	cmd := command.Exec(ctx)
+	if command.StdoutFile != nil || command.StderrFile != nil {
+		cmd.Stdout = command.StdoutFile
+		cmd.Stderr = command.StderrFile
+		err := cmd.Run()
+		result := Result{}
+		if exitErr, ok := err.(*exec.ExitError); ok {
+			result.Code = exitErr.ExitCode()
+		}
+		return result, err
+	}
 	stdout, err := cmd.Output()
 	result := Result{Stdout: stdout}
 	if err == nil {

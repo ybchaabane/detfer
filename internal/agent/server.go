@@ -127,30 +127,39 @@ func (s Server) submit(response protocol.Response, raw any) protocol.Response {
 		response.Error = err.Error()
 		return response
 	}
-	if err := s.launch(job); err != nil {
-		job.State = store.Failed
-		job.Error = err.Error()
-		job.UpdatedAt = time.Now()
-		_ = s.Store.Save(job)
+	job, err = s.startWorker(job)
+	if err != nil {
 		response.Error = err.Error()
 		return response
 	}
-	// Keep the forwarded-agent channel alive while the worker starts rsync and
-	// establishes its second-hop SSH authentication.
-	if err := s.waitForWorkerReady(id); err != nil {
-		job, _ = s.Store.Get(id)
-		if job.PID > 0 {
-			_ = syscall.Kill(-job.PID, syscall.SIGTERM)
-		}
-		job.State = store.Failed
-		job.Error = err.Error()
-		job.UpdatedAt = time.Now()
-		_ = s.Store.Save(job)
-		response.Error = err.Error()
-		return response
-	}
-	job, _ = s.Store.Get(id)
 	return result(response, job)
+}
+
+func (s Server) startWorker(job store.Job) (store.Job, error) {
+	startErr := s.launch(job)
+	if startErr == nil {
+		// The RPC keeps the forwarded agent alive until the worker starts rsync.
+		startErr = s.waitForWorkerReady(job.ID)
+	}
+	current, err := s.Store.Get(job.ID)
+	if err != nil {
+		return store.Job{}, err
+	}
+	if startErr != nil {
+		if current.PID > 0 {
+			_ = syscall.Kill(-current.PID, syscall.SIGTERM)
+		}
+		from := current.State
+		current.State = store.Failed
+		current.Error = startErr.Error()
+		current.UpdatedAt = time.Now()
+		if err := s.Store.Save(current); err != nil {
+			return store.Job{}, err
+		}
+		_ = s.Store.AppendEvent(job.ID, store.Event{Time: time.Now(), Type: "state_change", From: from, To: store.Failed, Message: "worker startup failed"})
+		return current, startErr
+	}
+	return current, nil
 }
 
 func (s Server) preview(response protocol.Response, raw any) protocol.Response {
@@ -349,10 +358,10 @@ func (s Server) retry(response protocol.Response, params any) protocol.Response 
 		return errorResponse(response, err.Error())
 	}
 	_ = s.Store.AppendEvent(id, store.Event{Time: time.Now(), Type: "state_change", From: from, To: store.Submitted, Message: "retry requested"})
-	if err := s.launch(j); err != nil {
+	j, err = s.startWorker(j)
+	if err != nil {
 		return errorResponse(response, err.Error())
 	}
-	j, _ = s.Store.Get(id)
 	return result(response, j)
 }
 func (s Server) readLog(response protocol.Response, params any) protocol.Response {

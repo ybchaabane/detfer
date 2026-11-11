@@ -11,6 +11,7 @@ import (
 	"remote-xfer/internal/store"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestMain(m *testing.M) {
@@ -114,6 +115,33 @@ func TestSubmitAllowsExistingDestinationWithOverwrite(t *testing.T) {
 	}
 	if job.ID == "" || job.PID == 0 {
 		t.Fatalf("unexpected job: %+v", job)
+	}
+}
+
+func TestRetryKeepsControlConnectionUntilWorkerReady(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("SSH_XFER_TEST_STORE", root)
+	jobs := store.New(root)
+	id, err := store.NewID("executor")
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	if err := jobs.Create(store.Job{ID: id, State: store.AuthRequired, CreatedAt: now, UpdatedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	response := (Server{Store: jobs}).handle(protocol.Request{
+		ProtocolMajor: 1, Method: "job.retry", Params: map[string]string{"job_id": id},
+	})
+	if response.Error != "" {
+		t.Fatal(response.Error)
+	}
+	var job store.Job
+	if err := json.Unmarshal(response.Result, &job); err != nil {
+		t.Fatal(err)
+	}
+	if job.State != store.Completed || job.PID == 0 {
+		t.Fatalf("retry returned before worker was ready: %+v", job)
 	}
 }
 

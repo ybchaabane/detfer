@@ -70,9 +70,14 @@ that group exits. The partial destination stays in place for inspection or
 `retry JOB`. The worker owns and reaps its verification SSH child.
 
 `jobs` and `status` detect active records whose worker process has disappeared
-or whose PID has been reused, and mark them `INTERRUPTED`. `gc NODE --dry-run`
-lists stale active records and orphaned verification socket directories without
-changing them; `gc NODE` reconciles those records and removes those sockets.
+or whose PID has been reused. The worker records the identities of its rsync
+and verification SSH children. A vanished worker's process group is stopped
+only when a matching recorded child still identifies that group; then the
+job is marked `INTERRUPTED`. Retry refuses to start while an unidentified
+process group remains, preventing overlapping copies to the same destination.
+`gc NODE --dry-run` lists stale active records, orphaned process groups, and
+verification socket directories without changing them; `gc NODE` attempts
+safe cleanup. A group without a matching recorded child is left untouched.
 GC does not delete partial destinations, completed job records, or installed
 runtime versions.
 

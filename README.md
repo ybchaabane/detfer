@@ -69,10 +69,12 @@ Fresh installations use `~/.local/state/remote-xfer/jobs`.
 On 2026-11-11, `setup` and `doctor` passed for two executor/source pairs.
 The first pair passed detached file, directory, and `--contents` copies with
 SHA-256 verification. The second pair passed a copy into a project filesystem.
-A disposable 256 MiB job was cancelled after 45 MiB reached the destination,
-then retried to `COMPLETED`; independent source and destination hashes matched.
-The job process group exited and the disposable files were removed. The
-project roadmap tracks remaining limits.
+A disposable 256 MiB job was cancelled after about 45 MB reached the destination,
+then retried to `COMPLETED`. A second 256 MiB job survived a deliberately killed
+worker and completed on retry after retaining a partial destination. Independent
+source and destination hashes matched, the job process groups exited, and all
+disposable files were removed. See the
+project roadmap for remaining limits.
 
 Developers can use the [manual remote test guide](docs/manual-testing.md) with
 their own aliases and disposable destinations. `go test ./...` also runs a

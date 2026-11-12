@@ -49,12 +49,13 @@ type TransferSpec struct {
 }
 
 type TransferPreview struct {
-	Source            string `json:"source"`
-	Destination       string `json:"destination"`
-	DestinationExists bool   `json:"destination_exists"`
-	ExitCode          int    `json:"exit_code"`
-	Stdout            string `json:"stdout,omitempty"`
-	Stderr            string `json:"stderr,omitempty"`
+	Source              string `json:"source"`
+	Destination         string `json:"destination"`
+	DestinationExists   bool   `json:"destination_exists"`
+	DestinationConflict bool   `json:"destination_conflict"`
+	ExitCode            int    `json:"exit_code"`
+	Stdout              string `json:"stdout,omitempty"`
+	Stderr              string `json:"stderr,omitempty"`
 }
 
 type TransferResult struct {

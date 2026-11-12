@@ -267,12 +267,31 @@ func TestPreviewRunsDryRunOnExecutor(t *testing.T) {
 	if err := json.Unmarshal(response.Result, &preview); err != nil {
 		t.Fatal(err)
 	}
-	if preview.ExitCode != 0 || preview.Stdout != "dry-run output\n" || preview.DestinationExists {
+	if preview.ExitCode != 0 || preview.Stdout != "dry-run output\n" || preview.DestinationExists || preview.DestinationConflict {
 		t.Fatalf("unexpected preview: %+v", preview)
 	}
 	joined := strings.Join(runner.command.Args, " ")
 	if !strings.Contains(joined, "--dry-run") || !strings.Contains(joined, "alpha:/data/") {
 		t.Fatalf("preview command = %#v", runner.command)
+	}
+}
+
+func TestPreviewReportsExistingDestinationConflict(t *testing.T) {
+	destination := t.TempDir()
+	for _, overwrite := range []bool{false, true} {
+		response := (Server{Runner: &recordingRunner{}}).handle(protocol.Request{ProtocolMajor: 1, Method: "transfer.preview", Params: protocol.TransferPreviewRequest{Spec: protocol.TransferSpec{
+			Engine: "rsync", Source: "alpha:/data", Destination: destination, ManagedConfig: "/home/u/config", Overwrite: overwrite,
+		}}})
+		if response.Error != "" {
+			t.Fatal(response.Error)
+		}
+		var preview protocol.TransferPreview
+		if err := json.Unmarshal(response.Result, &preview); err != nil {
+			t.Fatal(err)
+		}
+		if !preview.DestinationExists || preview.DestinationConflict == overwrite {
+			t.Fatalf("overwrite=%t, preview=%+v", overwrite, preview)
+		}
 	}
 }
 

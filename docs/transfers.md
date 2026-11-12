@@ -46,10 +46,11 @@ persistent job:
 route-xfer cp --dry-run alpha-work:run42 gamma-project:run42
 ```
 
-The preview reports the executor-resolved paths, destination existence, rsync's
-itemized changes, and exit code. An itemized line identifies a file or directory
-rsync would add or update. Environment-root variables such as `$PROJECT` and
-`$WORK` are expanded on the executor, where they are defined.
+The preview reports the executor-resolved paths, destination existence, whether
+that blocks submission without `--overwrite`, rsync's itemized changes, and exit
+code. JSON output includes `destination_conflict`. An itemized line identifies
+a file or directory rsync would add or update. Environment-root variables such
+as `$PROJECT` and `$WORK` are expanded on the executor, where they are defined.
 
 ## Progress
 

@@ -232,7 +232,7 @@ func (s Server) preview(response protocol.Response, raw any) protocol.Response {
 		command = rsync.LocalCopyWithOptions(source, destination, rsync.Options{DryRun: true, Contents: request.Spec.Contents})
 	}
 	processResult, runErr := runner.Run(context.Background(), command)
-	preview := protocol.TransferPreview{Source: source, Destination: destination, DestinationExists: exists, ExitCode: processResult.Code, Stdout: string(processResult.Stdout), Stderr: string(processResult.Stderr)}
+	preview := protocol.TransferPreview{Source: source, Destination: destination, DestinationExists: exists, DestinationConflict: exists && !request.Spec.Overwrite, ExitCode: processResult.Code, Stdout: string(processResult.Stdout), Stderr: string(processResult.Stderr)}
 	if runErr == nil {
 		preview.ExitCode = 0
 	}

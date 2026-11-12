@@ -521,6 +521,9 @@ func requireCapabilities(ctx context.Context, client agent.Client, executor mode
 
 func printPreview(preview protocol.TransferPreview) {
 	fmt.Printf("Source:      %s\nDestination: %s\nExists:      %t\nExit code:   %d\n", preview.Source, preview.Destination, preview.DestinationExists, preview.ExitCode)
+	if preview.DestinationConflict {
+		fmt.Println("Conflict:    destination exists; use --overwrite to allow submission")
+	}
 	if preview.Stdout != "" {
 		fmt.Printf("\n%s", preview.Stdout)
 	}

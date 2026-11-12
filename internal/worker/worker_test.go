@@ -62,6 +62,42 @@ func TestRunPersistsCompletionAndLogs(t *testing.T) {
 	}
 }
 
+func TestRunDistinguishesAuthenticationFromTransportFailure(t *testing.T) {
+	for _, tc := range []struct {
+		name, stderr string
+		want         store.State
+	}{
+		{"transport dropped", "rsync: connection unexpectedly closed\n", store.Failed},
+		{"authentication denied", "Permission denied (publickey).\n", store.AuthRequired},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			bin := t.TempDir()
+			script := filepath.Join(bin, "rsync")
+			if err := os.WriteFile(script, []byte("#!/bin/sh\nprintf '%s\\n' '"+tc.stderr[:len(tc.stderr)-1]+"' >&2\nexit 255\n"), 0700); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+			jobs := store.New(t.TempDir())
+			id, err := store.NewID("gamma")
+			if err != nil {
+				t.Fatal(err)
+			}
+			now := time.Now()
+			job := store.Job{ID: id, State: store.Submitted, Spec: protocol.TransferSpec{Engine: "rsync", Source: "alpha:/source", Destination: "/destination", ManagedConfig: "/home/u/config"}, CreatedAt: now, UpdatedAt: now}
+			if err := jobs.Create(job); err != nil {
+				t.Fatal(err)
+			}
+			if err := (&Service{Store: jobs}).Run(context.Background(), id); err != nil {
+				t.Fatal(err)
+			}
+			got, err := jobs.Get(id)
+			if err != nil || got.State != tc.want {
+				t.Fatalf("state = %s, want %s; err = %v", got.State, tc.want, err)
+			}
+		})
+	}
+}
+
 func TestResolvePathsExpandsExecutorEnvironment(t *testing.T) {
 	t.Setenv("PROJECT", "/project/example")
 	source, destination, err := ResolvePaths(protocol.TransferSpec{

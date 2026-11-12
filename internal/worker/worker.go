@@ -68,7 +68,8 @@ func (s Service) Run(ctx context.Context, id string) error {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGTERM}
 	progressOutput := &progressWriter{store: s.Store, id: id}
 	cmd.Stdout = progressOutput
-	cmd.Stderr = &logWriter{store: s.Store, id: id, stream: "stderr"}
+	stderrOutput := &logWriter{store: s.Store, id: id, stream: "stderr", captureDiagnostic: true}
+	cmd.Stderr = stderrOutput
 	if err := cmd.Start(); err != nil {
 		err = errors.Join(err, closeSession())
 		job, _ = s.Store.Get(id)
@@ -158,7 +159,7 @@ func (s Service) Run(ctx context.Context, id string) error {
 		}
 		return nil
 	})
-	if exitCode == 255 {
+	if authenticationFailure(exitCode, string(stderrOutput.diagnostic)) {
 		return s.transition(job, store.AuthRequired, "authentication is required before retry")
 	}
 	return s.transition(job, store.Failed, fmt.Sprintf("rsync exited with code %d", exitCode))
@@ -177,10 +178,30 @@ func (s Service) fail(job store.Job, err error, message string) error {
 	}
 	state := store.Failed
 	var exitErr *exec.ExitError
-	if errors.As(err, &exitErr) && exitErr.ExitCode() == 255 {
+	if errors.As(err, &exitErr) && authenticationFailure(exitErr.ExitCode(), err.Error()) {
 		state = store.AuthRequired
 	}
 	return s.transition(job, state, message)
+}
+
+func authenticationFailure(exitCode int, diagnostic string) bool {
+	if exitCode != 255 {
+		return false
+	}
+	text := strings.ToLower(diagnostic)
+	for _, marker := range []string{
+		"permission denied (publickey",
+		"permission denied (password",
+		"authentication failed",
+		"too many authentication failures",
+		"sign_and_send_pubkey: signing failed",
+		"no more authentication methods to try",
+	} {
+		if strings.Contains(text, marker) {
+			return true
+		}
+	}
+	return false
 }
 
 func ResolvePaths(spec protocol.TransferSpec) (string, string, error) {
@@ -234,8 +255,10 @@ func (s Service) transition(job store.Job, to store.State, message string) error
 }
 
 type logWriter struct {
-	store      *store.FileStore
-	id, stream string
+	store             *store.FileStore
+	id, stream        string
+	captureDiagnostic bool
+	diagnostic        []byte
 }
 
 type progressWriter struct {
@@ -285,6 +308,10 @@ func (w *progressWriter) update(line string) {
 func (w *logWriter) Write(p []byte) (int, error) {
 	if err := w.store.AppendLog(w.id, w.stream, p); err != nil {
 		return 0, err
+	}
+	if w.captureDiagnostic && len(w.diagnostic) < 64*1024 {
+		remaining := 64*1024 - len(w.diagnostic)
+		w.diagnostic = append(w.diagnostic, p[:min(len(p), remaining)]...)
 	}
 	return len(p), nil
 }

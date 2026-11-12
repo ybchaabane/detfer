@@ -55,7 +55,7 @@ func (s Server) handle(request protocol.Request) protocol.Response {
 	}
 	switch request.Method {
 	case "protocol.handshake":
-		return result(response, protocol.Handshake{Version: s.Version, ProtocolMajor: protocol.Major, ProtocolMinor: s.ProtocolMinor, Capabilities: []string{"protocol.handshake", "endpoint.probe", "transfer.preview", "transfer.verify.sha256", "job.submit", "job.list", "job.get", "job.cancel", "job.retry", "job.gc", "job.prune", "log.read"}})
+		return result(response, protocol.Handshake{Version: s.Version, ProtocolMajor: protocol.Major, ProtocolMinor: s.ProtocolMinor, Capabilities: []string{"protocol.handshake", "endpoint.probe", "transfer.preview", "transfer.local", "transfer.verify.sha256", "job.submit", "job.list", "job.get", "job.cancel", "job.retry", "job.gc", "job.prune", "log.read"}})
 	case "endpoint.probe":
 		return result(response, map[string]any{"ready": true})
 	case "transfer.preview":
@@ -97,20 +97,23 @@ func (s Server) submit(response protocol.Response, raw any) protocol.Response {
 		response.Error = err.Error()
 		return response
 	}
-	_, destination, err := worker.ResolvePaths(submit.Spec)
+	source, destination, err := worker.ResolvePaths(submit.Spec)
 	if err != nil {
 		response.Error = fmt.Sprintf("resolve transfer paths: %v", err)
 		return response
 	}
+	if submit.Spec.Local {
+		if err := worker.ValidateLocalPaths(source, destination); err != nil {
+			return errorResponse(response, err.Error())
+		}
+	}
 	if !submit.Spec.Overwrite {
 		exists, err := pathExists(destination)
 		if err != nil {
-			response.Error = fmt.Sprintf("check destination: %v", err)
-			return response
+			return errorResponse(response, fmt.Sprintf("check destination: %v", err))
 		}
 		if exists {
-			response.Error = fmt.Sprintf("destination already exists: %s; use --overwrite to allow it", destination)
-			return response
+			return errorResponse(response, fmt.Sprintf("destination already exists: %s; use --overwrite to allow it", destination))
 		}
 	}
 	if s.Store == nil {
@@ -211,6 +214,11 @@ func (s Server) preview(response protocol.Response, raw any) protocol.Response {
 	if err != nil {
 		return errorResponse(response, fmt.Sprintf("resolve transfer paths: %v", err))
 	}
+	if request.Spec.Local {
+		if err := worker.ValidateLocalPaths(source, destination); err != nil {
+			return errorResponse(response, err.Error())
+		}
+	}
 	exists, err := pathExists(destination)
 	if err != nil {
 		return errorResponse(response, fmt.Sprintf("check destination: %v", err))
@@ -219,7 +227,11 @@ func (s Server) preview(response protocol.Response, raw any) protocol.Response {
 	if runner == nil {
 		runner = process.OSRunner{}
 	}
-	processResult, runErr := runner.Run(context.Background(), rsync.RemotePullWithOptions(request.Spec.ManagedConfig, source, destination, rsync.Options{DryRun: true, Contents: request.Spec.Contents}))
+	command := rsync.RemotePullWithOptions(request.Spec.ManagedConfig, source, destination, rsync.Options{DryRun: true, Contents: request.Spec.Contents})
+	if request.Spec.Local {
+		command = rsync.LocalCopyWithOptions(source, destination, rsync.Options{DryRun: true, Contents: request.Spec.Contents})
+	}
+	processResult, runErr := runner.Run(context.Background(), command)
 	preview := protocol.TransferPreview{Source: source, Destination: destination, DestinationExists: exists, ExitCode: processResult.Code, Stdout: string(processResult.Stdout), Stderr: string(processResult.Stderr)}
 	if runErr == nil {
 		preview.ExitCode = 0
@@ -228,7 +240,13 @@ func (s Server) preview(response protocol.Response, raw any) protocol.Response {
 }
 
 func validateSpec(spec protocol.TransferSpec) error {
-	if spec.Engine != "rsync" || spec.Source == "" || spec.Destination == "" || !safeConfigPath(spec.ManagedConfig) {
+	if spec.Engine != "rsync" || spec.Source == "" || spec.Destination == "" {
+		return fmt.Errorf("transfer requires rsync source and destination")
+	}
+	if spec.Local {
+		return nil
+	}
+	if !safeConfigPath(spec.ManagedConfig) {
 		return fmt.Errorf("transfer requires rsync source, destination, and managed_config")
 	}
 	return nil

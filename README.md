@@ -1,10 +1,9 @@
 # route-xfer
 
 `route-xfer` starts rsync transfers between configured remote filesystem locations.
-The destination node runs the worker and pulls from the source over SSH; bulk
-data does not pass through the controller. The current transfer implementation
-supports a remote source and a different executor destination. It does not yet
-support same-node copies or arbitrary multi-hop routes.
+The destination node runs the worker. It pulls from a different source node over
+SSH or copies locally when both locations are on the same node. Bulk data does
+not pass through the controller. Arbitrary multi-hop routes are not supported.
 
 ## Get started
 
@@ -32,6 +31,9 @@ keys. Replace the example node names with those in your config:
 "$build_dir/route-xfer" setup DEST_NODE --targets DEST_NODE,SOURCE_NODE --binary "$build_dir/route-xfer"
 "$build_dir/route-xfer" doctor DEST_NODE --targets DEST_NODE,SOURCE_NODE
 ```
+
+For copies between two locations on one node, use `setup NODE --local-only`
+and `doctor NODE --local-only`; no second-hop SSH target is needed.
 
 Preview a copy, then submit it. A normal `cp` returns a job ID after startup;
 `--foreground` waits for a terminal state.

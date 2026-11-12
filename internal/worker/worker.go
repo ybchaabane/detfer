@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -32,8 +34,13 @@ func (s Service) Run(ctx context.Context, id string) error {
 		_, _ = s.Store.Update(id, func(j *store.Job) error { j.Error = err.Error(); j.UpdatedAt = time.Now(); return nil })
 		return s.transition(job, store.Failed, "configured path expansion failed")
 	}
+	if job.Spec.Local {
+		if err := ValidateLocalPaths(source, destination); err != nil {
+			return s.fail(job, err, "unsafe local copy paths")
+		}
+	}
 	var session *verify.Session
-	if job.Spec.Verify {
+	if job.Spec.Verify && !job.Spec.Local {
 		session, err = verify.OpenSession(ctx, job.Spec.ManagedConfig, source)
 		if err != nil {
 			return s.fail(job, err, "verification SSH session failed")
@@ -64,7 +71,11 @@ func (s Service) Run(ctx context.Context, id string) error {
 	if session != nil {
 		options.ControlPath = session.Socket
 	}
-	cmd := rsync.RemotePullWithOptions(job.Spec.ManagedConfig, source, destination, options).Exec(ctx)
+	command := rsync.RemotePullWithOptions(job.Spec.ManagedConfig, source, destination, options)
+	if job.Spec.Local {
+		command = rsync.LocalCopyWithOptions(source, destination, options)
+	}
+	cmd := command.Exec(ctx)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGTERM}
 	progressOutput := &progressWriter{store: s.Store, id: id}
 	cmd.Stdout = progressOutput
@@ -113,11 +124,17 @@ func (s Service) Run(ctx context.Context, id string) error {
 		return nil
 	}
 	if err == nil {
-		if session != nil {
+		if job.Spec.Verify {
 			if e := s.transition(job, store.Verifying, "transfer finished; checking SHA-256 manifests"); e != nil {
 				return e
 			}
-			summary, verifyErr := verify.Compare(ctx, process.OSRunner{}, job.Spec.ManagedConfig, source, destination, job.Spec.Contents, session.Socket)
+			var summary verify.Summary
+			var verifyErr error
+			if job.Spec.Local {
+				summary, verifyErr = verify.CompareLocal(source, destination, job.Spec.Contents)
+			} else {
+				summary, verifyErr = verify.Compare(ctx, process.OSRunner{}, job.Spec.ManagedConfig, source, destination, job.Spec.Contents, session.Socket)
+			}
 			job, _ = s.Store.Get(id)
 			if job.State == store.Cancelled {
 				return nil
@@ -228,10 +245,61 @@ func ResolvePaths(spec protocol.TransferSpec) (string, string, error) {
 		return "", "", fmt.Errorf("destination path: %w", err)
 	}
 	source := sourcePath
-	if p := strings.IndexByte(spec.Source, ':'); p > 0 {
+	if p := strings.IndexByte(spec.Source, ':'); !spec.Local && p > 0 {
 		source = spec.Source[:p] + ":" + source
 	}
 	return source, destinationPath, nil
+}
+
+func ValidateLocalPaths(source, destination string) error {
+	if !filepath.IsAbs(source) || !filepath.IsAbs(destination) {
+		return fmt.Errorf("local source and destination must be absolute paths")
+	}
+	source, err := canonicalLocalPath(source)
+	if err != nil {
+		return err
+	}
+	destination, err = canonicalLocalPath(destination)
+	if err != nil {
+		return err
+	}
+	if nestedLocalPath(source, destination) || nestedLocalPath(destination, source) {
+		return fmt.Errorf("local source and destination overlap")
+	}
+	return nil
+}
+
+func canonicalLocalPath(value string) (string, error) {
+	value = filepath.Clean(value)
+	var missing []string
+	for {
+		resolved, err := filepath.EvalSymlinks(value)
+		if err == nil {
+			for i := len(missing) - 1; i >= 0; i-- {
+				resolved = filepath.Join(resolved, missing[i])
+			}
+			return filepath.Clean(resolved), nil
+		}
+		if !os.IsNotExist(err) {
+			return "", err
+		}
+		if _, lstatErr := os.Lstat(value); lstatErr == nil {
+			return "", err
+		} else if !os.IsNotExist(lstatErr) {
+			return "", lstatErr
+		}
+		parent := filepath.Dir(value)
+		if parent == value {
+			return "", err
+		}
+		missing = append(missing, filepath.Base(value))
+		value = parent
+	}
+}
+
+func nestedLocalPath(parent, child string) bool {
+	relative, err := filepath.Rel(parent, child)
+	return err == nil && relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator))
 }
 
 func (s Service) transition(job store.Job, to store.State, message string) error {

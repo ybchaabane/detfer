@@ -88,3 +88,13 @@ Compare independent source and destination checksums before removing the exact
 test paths. `gc EXECUTOR --dry-run` should report any stale records or
 verification sockets without changing them. This procedure does not simulate
 a machine crash, network failure, quota exhaustion, or permission denial.
+
+## Same-node copy
+
+Configure two filesystem locations on one executor node. Install with
+`setup NODE --local-only --binary PATH` and check with `doctor NODE --local-only`.
+Preview a copy to a unique sibling destination, then run it with `cp --verify`.
+The plan should report `local`, and the job should complete without a
+verification SSH socket. Compare independent hashes before removing only the
+disposable source and destination. A destination inside the source, an ancestor
+of it, or an equivalent path through a symlink must be rejected.

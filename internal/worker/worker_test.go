@@ -3,6 +3,7 @@ package worker
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"route-xfer/internal/model"
 	"route-xfer/internal/protocol"
@@ -59,6 +60,44 @@ func TestRunPersistsCompletionAndLogs(t *testing.T) {
 	data, _, err := s.ReadLog(id, "stdout", 0, 1024)
 	if err != nil || string(data) != "transfer-output\n" {
 		t.Fatalf("log=%q err=%v", data, err)
+	}
+}
+
+func TestRunLocalCopyAndVerification(t *testing.T) {
+	if _, err := exec.LookPath("rsync"); err != nil {
+		t.Skip("rsync is unavailable")
+	}
+	root := t.TempDir()
+	source := filepath.Join(root, "source")
+	destination := filepath.Join(root, "copy")
+	if err := os.MkdirAll(filepath.Join(source, "empty"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(source, "file"), []byte("payload"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("file", filepath.Join(source, "link")); err != nil {
+		t.Fatal(err)
+	}
+	jobs := store.New(t.TempDir())
+	id, err := store.NewID("gamma")
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	job := store.Job{ID: id, State: store.Submitted, Spec: protocol.TransferSpec{Engine: "rsync", Local: true, Verify: true, Source: source, Destination: destination}, CreatedAt: now, UpdatedAt: now}
+	if err := jobs.Create(job); err != nil {
+		t.Fatal(err)
+	}
+	if err := (&Service{Store: jobs}).Run(context.Background(), id); err != nil {
+		t.Fatal(err)
+	}
+	got, err := jobs.Get(id)
+	if err != nil || got.State != store.Completed || got.Verification == nil || got.Verification.Files != 1 || got.Verification.Directories != 2 || got.Verification.Symlinks != 1 {
+		t.Fatalf("job = %+v, err = %v", got, err)
+	}
+	if got.SSHPID != 0 || got.VerifyDir != "" {
+		t.Fatalf("local copy opened an SSH verification session: %+v", got)
 	}
 }
 
@@ -129,6 +168,36 @@ func TestResolvePathsExpandsExecutorEnvironment(t *testing.T) {
 	}
 	if source != "alpha:/project/example/source" || destination != "/work/example/result" {
 		t.Fatalf("resolved paths = %q and %q", source, destination)
+	}
+}
+
+func TestLocalPathsRejectOverlapThroughSymlink(t *testing.T) {
+	root := t.TempDir()
+	source := filepath.Join(root, "source")
+	if err := os.Mkdir(source, 0700); err != nil {
+		t.Fatal(err)
+	}
+	alias := filepath.Join(root, "alias")
+	if err := os.Symlink(source, alias); err != nil {
+		t.Fatal(err)
+	}
+	for _, destination := range []string{root, source, filepath.Join(source, "inside"), filepath.Join(alias, "inside")} {
+		if err := ValidateLocalPaths(source, destination); err == nil {
+			t.Fatalf("overlapping destination accepted: %s", destination)
+		}
+	}
+	if err := ValidateLocalPaths(source, filepath.Join(root, "sibling")); err != nil {
+		t.Fatalf("sibling copy rejected: %v", err)
+	}
+}
+
+func TestResolveLocalSourceWithColon(t *testing.T) {
+	source, destination, err := ResolvePaths(protocol.TransferSpec{
+		Local: true, Source: "/data/with:colon", Destination: "/data/target",
+		SourceRoot: "/data", SourcePath: "with:colon", DestinationRoot: "/data", DestinationPath: "target",
+	})
+	if err != nil || source != "/data/with:colon" || destination != "/data/target" {
+		t.Fatalf("paths = %q, %q; err = %v", source, destination, err)
 	}
 }
 

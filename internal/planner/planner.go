@@ -39,7 +39,7 @@ func Plan(c config.Config, src, dst string) (model.Route, error) {
 	}
 	executor, direction := dl.Node, model.Pull
 	if executor == sl.Node {
-		direction = model.Push
+		direction = model.Local
 	}
 	if _, ok := c.Nodes[executor]; !ok {
 		return model.Route{}, fmt.Errorf("executor node %q is not configured", executor)

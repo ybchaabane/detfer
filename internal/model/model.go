@@ -20,8 +20,9 @@ type LocationRef struct{ Location, Path string }
 type Direction string
 
 const (
-	Pull Direction = "pull"
-	Push Direction = "push"
+	Pull  Direction = "pull"
+	Push  Direction = "push"
+	Local Direction = "local"
 )
 
 type Route struct {

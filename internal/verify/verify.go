@@ -56,12 +56,38 @@ func Compare(ctx context.Context, runner process.Runner, managedConfig, source, 
 	if err != nil {
 		return Summary{}, err
 	}
+	colon := strings.IndexByte(source, ':')
+	return compareEntries(remote, source[colon+1:], destination, contents)
+}
+
+func CompareLocal(source, destination string, contents bool) (Summary, error) {
+	entries := map[string]Entry{}
+	err := filepath.WalkDir(source, func(path string, _ os.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		relative, err := filepath.Rel(source, path)
+		if err != nil {
+			return err
+		}
+		entry, err := localEntry(source, relative)
+		if err != nil {
+			return err
+		}
+		entries[relative] = entry
+		return nil
+	})
+	if err != nil {
+		return Summary{}, err
+	}
+	return compareEntries(entries, source, destination, contents)
+}
+
+func compareEntries(remote map[string]Entry, sourcePath, destination string, contents bool) (Summary, error) {
 	root, ok := remote["."]
 	if !ok {
 		return Summary{}, fmt.Errorf("source manifest has no root entry")
 	}
-	colon := strings.IndexByte(source, ':')
-	sourcePath := source[colon+1:]
 	target := destination
 	if root.Kind == 'd' && !contents {
 		target = filepath.Join(destination, filepath.Base(sourcePath))

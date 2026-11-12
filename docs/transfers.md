@@ -2,6 +2,9 @@
 
 Transfers are planned on the controller and executed on the selected remote
 executor. The controller is not part of the bulk data path.
+When both locations belong to the same executor, rsync runs locally there and
+does not open a second-hop SSH connection. Source and destination paths that
+overlap, including paths that overlap through symlinks, are rejected.
 
 ## Copy modes
 

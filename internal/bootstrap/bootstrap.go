@@ -68,8 +68,10 @@ func (s Service) Setup(ctx context.Context, executor model.Node, targets []Targe
 	if err := s.installAt(ctx, executor, versioned, current, hex.EncodeToString(digest[:])); err != nil {
 		return err
 	}
-	if err := s.configureTargets(ctx, executor, home, targets); err != nil {
-		return err
+	if len(targets) > 0 {
+		if err := s.configureTargets(ctx, executor, home, targets); err != nil {
+			return err
+		}
 	}
 	if failures := s.Doctor(ctx, executor, targets); len(failures) > 0 {
 		messages := make([]string, 0, len(failures))
@@ -96,11 +98,13 @@ func (s Service) Doctor(ctx context.Context, executor model.Node, targets []Targ
 		return failures
 	}
 	managed := filepath.Join(home, ".config/route-xfer/ssh/config")
-	if _, err := s.Runner.Run(ctx, endpoint.Command(executor, "test", "-S", "$SSH_AUTH_SOCK")); err != nil {
-		failures = append(failures, fmt.Errorf("forwarded SSH agent unavailable: %w", err))
-	}
-	if _, err := s.Runner.Run(ctx, endpoint.Command(executor, "ssh-add", "-L")); err != nil {
-		failures = append(failures, fmt.Errorf("forwarded SSH identities unavailable: %w", err))
+	if len(targets) > 0 {
+		if _, err := s.Runner.Run(ctx, endpoint.Command(executor, "test", "-S", "$SSH_AUTH_SOCK")); err != nil {
+			failures = append(failures, fmt.Errorf("forwarded SSH agent unavailable: %w", err))
+		}
+		if _, err := s.Runner.Run(ctx, endpoint.Command(executor, "ssh-add", "-L")); err != nil {
+			failures = append(failures, fmt.Errorf("forwarded SSH identities unavailable: %w", err))
+		}
 	}
 	if _, err := s.Runner.Run(ctx, endpoint.Command(executor, filepath.Join(home, ".local/bin/route-xfer"), "version", "--json")); err != nil {
 		failures = append(failures, fmt.Errorf("remote runtime unavailable: %w", err))
@@ -108,8 +112,10 @@ func (s Service) Doctor(ctx context.Context, executor model.Node, targets []Targ
 	if _, err := s.Runner.Run(ctx, endpoint.Command(executor, "rsync", "--version")); err != nil {
 		failures = append(failures, fmt.Errorf("remote rsync unavailable: %w", err))
 	}
-	if _, err := s.Runner.Run(ctx, endpoint.Command(executor, "test", "-r", managed)); err != nil {
-		failures = append(failures, fmt.Errorf("managed SSH config: %w", err))
+	if len(targets) > 0 {
+		if _, err := s.Runner.Run(ctx, endpoint.Command(executor, "test", "-r", managed)); err != nil {
+			failures = append(failures, fmt.Errorf("managed SSH config: %w", err))
+		}
 	}
 	for _, target := range targets {
 		if err := sshconfig.ValidatePublicKeyPath(target.Node.PublicKey); err != nil {

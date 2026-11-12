@@ -275,6 +275,36 @@ func TestPreviewRunsDryRunOnExecutor(t *testing.T) {
 		t.Fatalf("preview command = %#v", runner.command)
 	}
 }
+
+func TestLocalPreviewUsesExecutorFilesystem(t *testing.T) {
+	root := t.TempDir()
+	source := filepath.Join(root, "source")
+	destination := filepath.Join(root, "destination")
+	if err := os.WriteFile(source, []byte("data"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	runner := &recordingRunner{}
+	response := (Server{Runner: runner}).handle(protocol.Request{ProtocolMajor: 1, Method: "transfer.preview", Params: protocol.TransferPreviewRequest{Spec: protocol.TransferSpec{
+		Engine: "rsync", Local: true, Source: source, Destination: destination,
+	}}})
+	if response.Error != "" {
+		t.Fatal(response.Error)
+	}
+	joined := strings.Join(runner.command.Args, " ")
+	if !strings.Contains(joined, "--dry-run") || strings.Contains(joined, " -e ") || !strings.Contains(joined, source) {
+		t.Fatalf("local preview command = %#v", runner.command)
+	}
+}
+
+func TestLocalSubmitRejectsOverlappingPaths(t *testing.T) {
+	source := t.TempDir()
+	response := (Server{}).handle(protocol.Request{ProtocolMajor: 1, Method: "job.submit", Params: protocol.JobSubmit{Spec: protocol.TransferSpec{
+		Engine: "rsync", Local: true, Source: source, Destination: filepath.Join(source, "inside"),
+	}}})
+	if !strings.Contains(response.Error, "overlap") {
+		t.Fatalf("overlap accepted: %+v", response)
+	}
+}
 func TestServeRejectsUnsupportedMethod(t *testing.T) {
 	request := protocol.Request{ProtocolMajor: 1, Method: "exec"}
 	var out bytes.Buffer

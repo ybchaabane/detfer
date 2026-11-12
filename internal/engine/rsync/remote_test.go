@@ -21,3 +21,16 @@ func TestRemotePullOptions(t *testing.T) {
 		}
 	}
 }
+
+func TestLocalCopyDoesNotUseSSH(t *testing.T) {
+	c := LocalCopyWithOptions("/data/source", "/data/destination", Options{DryRun: true, Contents: true})
+	want := []string{"--archive", "--partial", "--protect-args", "--dry-run", "--", "/data/source/", "/data/destination"}
+	if len(c.Args) != len(want) {
+		t.Fatalf("args = %#v, want %#v", c.Args, want)
+	}
+	for i := range want {
+		if c.Args[i] != want[i] {
+			t.Fatalf("args[%d] = %q, want %q", i, c.Args[i], want[i])
+		}
+	}
+}

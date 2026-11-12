@@ -56,6 +56,9 @@ func TestSetupValidatesInstalledRuntime(t *testing.T) {
 	}
 	locked := false
 	for _, call := range runner.calls {
+		if strings.Contains(strings.Join(call.Args, " "), "ssh-add") || strings.Contains(strings.Join(call.Args, " "), "$SSH_AUTH_SOCK") {
+			t.Fatalf("local-only setup checked a forwarded agent: %#v", call)
+		}
 		if call.Program == "ssh" && strings.Contains(strings.Join(call.Args, " "), "flock -x") && strings.Contains(strings.Join(call.Args, " "), "/versions/.install.lock") {
 			locked = true
 		}

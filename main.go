@@ -255,6 +255,7 @@ func controllerKnownHosts(runner process.Runner, resolved endpoint.SSHConfig) ([
 func runSetup(args []string) {
 	fs := flag.NewFlagSet("setup", flag.ExitOnError)
 	targetsArg := fs.String("targets", "", "comma-separated second-hop target nodes")
+	localOnly := fs.Bool("local-only", false, "install without a second-hop SSH target")
 	binary := fs.String("binary", "", "controller binary to upload")
 	_ = fs.Parse(flagsFirst(args, "--targets", "--binary"))
 	if fs.NArg() != 1 {
@@ -271,9 +272,17 @@ func runSetup(args []string) {
 	if !ok {
 		fatal(fmt.Errorf("unknown executor node %q", fs.Arg(0)))
 	}
-	targets, err := targetNodes(c, *targetsArg)
-	if err != nil {
-		fatal(err)
+	var targets []bootstrap.Target
+	if *localOnly {
+		if *targetsArg != "" {
+			fatal(errors.New("--local-only cannot be combined with --targets"))
+		}
+	} else {
+		var err error
+		targets, err = targetNodes(c, *targetsArg)
+		if err != nil {
+			fatal(err)
+		}
 	}
 	if err := (bootstrap.Service{Runner: process.OSRunner{}, Version: version, Binary: *binary}).Setup(context.Background(), executor, targets); err != nil {
 		fatal(err)
@@ -284,6 +293,7 @@ func runSetup(args []string) {
 func runDoctor(args []string) {
 	fs := flag.NewFlagSet("doctor", flag.ExitOnError)
 	targetsArg := fs.String("targets", "", "comma-separated second-hop target nodes")
+	localOnly := fs.Bool("local-only", false, "check an executor without a second-hop SSH target")
 	_ = fs.Parse(flagsFirst(args, "--targets"))
 	if fs.NArg() != 1 {
 		fatal(errors.New("doctor requires an executor node"))
@@ -297,9 +307,17 @@ func runDoctor(args []string) {
 	if !ok {
 		fatal(fmt.Errorf("unknown executor node %q", fs.Arg(0)))
 	}
-	targets, err := targetNodes(c, *targetsArg)
-	if err != nil {
-		fatal(err)
+	var targets []bootstrap.Target
+	if *localOnly {
+		if *targetsArg != "" {
+			fatal(errors.New("--local-only cannot be combined with --targets"))
+		}
+	} else {
+		var err error
+		targets, err = targetNodes(c, *targetsArg)
+		if err != nil {
+			fatal(err)
+		}
 	}
 	failures := (bootstrap.Service{Runner: process.OSRunner{}}).Doctor(context.Background(), executor, targets)
 	if len(failures) > 0 {
@@ -427,8 +445,8 @@ func buildTransfer(ctx context.Context, c config.Config, source, destination str
 	if err != nil {
 		return agent.Client{}, model.Node{}, model.Route{}, protocol.TransferSpec{}, err
 	}
-	if route.Direction != model.Pull {
-		return agent.Client{}, model.Node{}, model.Route{}, protocol.TransferSpec{}, errors.New("initial transfer supports remote source to executor destination only")
+	if route.Direction != model.Pull && route.Direction != model.Local {
+		return agent.Client{}, model.Node{}, model.Route{}, protocol.TransferSpec{}, errors.New("unsupported transfer direction")
 	}
 	sourceLoc := c.Locations[route.Source.Location]
 	destLoc := c.Locations[route.Destination.Location]
@@ -447,6 +465,10 @@ func buildTransfer(ctx context.Context, c config.Config, source, destination str
 	}
 	options.Engine = route.Engine
 	options.Source = sourceLoc.Node + ":" + sourcePath
+	if route.Direction == model.Local {
+		options.Source = sourcePath
+		options.Local = true
+	}
 	options.Destination = destinationPath
 	options.ManagedConfig = path.Join(home, ".config/route-xfer/ssh/config")
 	options.SourceRoot = sourceLoc.Root
@@ -454,8 +476,15 @@ func buildTransfer(ctx context.Context, c config.Config, source, destination str
 	options.DestinationRoot = destLoc.Root
 	options.DestinationPath = route.Destination.Path
 	client := agent.Client{Runner: process.OSRunner{}, AgentPath: path.Join(home, ".local/bin/route-xfer")}
+	required := []string{}
+	if options.Local {
+		required = append(required, "transfer.local")
+	}
 	if options.Verify && !options.DryRun {
-		if err := requireVerificationCapability(ctx, client, executor); err != nil {
+		required = append(required, "transfer.verify.sha256")
+	}
+	if len(required) > 0 {
+		if err := requireCapabilities(ctx, client, executor, required); err != nil {
 			return agent.Client{}, model.Node{}, model.Route{}, protocol.TransferSpec{}, err
 		}
 	}
@@ -463,20 +492,31 @@ func buildTransfer(ctx context.Context, c config.Config, source, destination str
 }
 
 func requireVerificationCapability(ctx context.Context, client agent.Client, executor model.Node) error {
+	return requireCapabilities(ctx, client, executor, []string{"transfer.verify.sha256"})
+}
+
+func requireCapabilities(ctx context.Context, client agent.Client, executor model.Node, required []string) error {
 	response, err := client.Call(ctx, executor, protocol.Request{RequestID: fmt.Sprintf("%d", time.Now().UnixNano()), Method: "protocol.handshake", Params: map[string]any{}})
 	if err != nil {
-		return fmt.Errorf("check remote verification support: %w", err)
+		return fmt.Errorf("check remote capabilities: %w", err)
 	}
 	var handshake protocol.Handshake
 	if err := json.Unmarshal(response.Result, &handshake); err != nil {
 		return fmt.Errorf("decode remote capabilities: %w", err)
 	}
-	for _, capability := range handshake.Capabilities {
-		if capability == "transfer.verify.sha256" {
-			return nil
+	for _, requiredCapability := range required {
+		found := false
+		for _, capability := range handshake.Capabilities {
+			if capability == requiredCapability {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return fmt.Errorf("remote runtime lacks %s; rerun setup with the current binary", requiredCapability)
 		}
 	}
-	return errors.New("remote runtime does not support --verify; rerun setup with the current binary")
+	return nil
 }
 
 func printPreview(preview protocol.TransferPreview) {

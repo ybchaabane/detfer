@@ -63,6 +63,18 @@ func TestVerificationRequiresRemoteCapability(t *testing.T) {
 	}
 }
 
+func TestLocalRouteRequiresRemoteCapability(t *testing.T) {
+	node := model.Node{Name: "executor"}
+	client := agent.Client{Runner: handshakeRunner{}}
+	if err := requireCapabilities(context.Background(), client, node, []string{"transfer.local"}); err == nil || !strings.Contains(err.Error(), "rerun setup") {
+		t.Fatalf("expected setup guidance for older runtime, got %v", err)
+	}
+	client.Runner = handshakeRunner{capabilities: []string{"transfer.local"}}
+	if err := requireCapabilities(context.Background(), client, node, []string{"transfer.local"}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestRootedPathRejectsTraversal(t *testing.T) {
 	if _, err := rootedPath("/project/data", "run/../.. /escape"); err == nil {
 		t.Fatal("expected traversal rejection")

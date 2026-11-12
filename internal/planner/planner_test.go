@@ -21,3 +21,17 @@ func TestParseLocationRejectsMissingPath(t *testing.T) {
 		t.Fatal("expected error")
 	}
 }
+
+func TestPlanSelectsLocalRouteOnSameNode(t *testing.T) {
+	c := config.Config{
+		Nodes: map[string]model.Node{"gamma": {Name: "gamma"}},
+		Locations: map[string]model.Location{
+			"source":      {Name: "source", Type: model.Filesystem, Node: "gamma"},
+			"destination": {Name: "destination", Type: model.Filesystem, Node: "gamma"},
+		},
+	}
+	route, err := Plan(c, "source:file", "destination:copy")
+	if err != nil || route.Executor != "gamma" || route.Direction != model.Local || route.Relay {
+		t.Fatalf("route = %+v, err = %v", route, err)
+	}
+}

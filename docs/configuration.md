@@ -23,13 +23,14 @@ node = "alpha"
 root = "/work/example"
 ```
 
-The destination node is the executor for the currently supported route and
-needs `forward_agent = true` so its worker can authenticate to the source.
+The destination node is the executor. For a cross-node route, it needs
+`forward_agent = true` so its worker can authenticate to the source. A
+same-node copy does not need agent forwarding.
 `public_key` selects an identity already loaded in the controller's SSH agent;
 only the public key is installed on the executor. `setup` also needs verified
 host-key records for its targets in the controller's `~/.ssh/known_hosts`.
-Omitting `forward_agent` defaults to false and makes `doctor` fail its
-second-hop checks.
+Omitting `forward_agent` defaults to false and makes cross-node `plan` reject
+the route and `doctor` fail its second-hop checks.
 
 Filesystem roots may use environment variables provided by the machine where
 the transfer worker runs. This is useful on HPC systems that expose project

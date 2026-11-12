@@ -1,6 +1,15 @@
 package rsync
 
-import "testing"
+import (
+	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"route-xfer/internal/process"
+)
 
 func TestRemotePullKeepsPathsOutOfSSHOption(t *testing.T) {
 	c := RemotePull("/home/u/.config/route-xfer/ssh/config", "alpha:/data/a b", "/project/a b")
@@ -11,7 +20,7 @@ func TestRemotePullKeepsPathsOutOfSSHOption(t *testing.T) {
 
 func TestRemotePullOptions(t *testing.T) {
 	c := RemotePullWithOptions("/home/u/config", "alpha:/data", "/project", Options{DryRun: true, Contents: true, Progress: true})
-	want := []string{"--archive", "--partial", "--protect-args", "--dry-run", "--info=progress2", "-e", "ssh -F /home/u/config", "--", "alpha:/data/", "/project"}
+	want := []string{"--archive", "--partial", "--protect-args", "--dry-run", "--itemize-changes", "--info=progress2", "-e", "ssh -F /home/u/config", "--", "alpha:/data/", "/project"}
 	if len(c.Args) != len(want) {
 		t.Fatalf("args = %#v, want %#v", c.Args, want)
 	}
@@ -24,7 +33,7 @@ func TestRemotePullOptions(t *testing.T) {
 
 func TestLocalCopyDoesNotUseSSH(t *testing.T) {
 	c := LocalCopyWithOptions("/data/source", "/data/destination", Options{DryRun: true, Contents: true})
-	want := []string{"--archive", "--partial", "--protect-args", "--dry-run", "--", "/data/source/", "/data/destination"}
+	want := []string{"--archive", "--partial", "--protect-args", "--dry-run", "--itemize-changes", "--", "/data/source/", "/data/destination"}
 	if len(c.Args) != len(want) {
 		t.Fatalf("args = %#v, want %#v", c.Args, want)
 	}
@@ -32,5 +41,24 @@ func TestLocalCopyDoesNotUseSSH(t *testing.T) {
 		if c.Args[i] != want[i] {
 			t.Fatalf("args[%d] = %q, want %q", i, c.Args[i], want[i])
 		}
+	}
+}
+
+func TestLocalDryRunItemizesWithoutWriting(t *testing.T) {
+	if _, err := exec.LookPath("rsync"); err != nil {
+		t.Skip("rsync is unavailable")
+	}
+	root := t.TempDir()
+	source := filepath.Join(root, "source")
+	destination := filepath.Join(root, "destination")
+	if err := os.WriteFile(source, []byte("data"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	result, err := (process.OSRunner{}).Run(context.Background(), LocalCopyWithOptions(source, destination, Options{DryRun: true}))
+	if err != nil || !strings.Contains(string(result.Stdout), ">f+++++++++ "+filepath.Base(source)) {
+		t.Fatalf("dry run = %q, err = %v", result.Stdout, err)
+	}
+	if _, err := os.Lstat(destination); !os.IsNotExist(err) {
+		t.Fatalf("dry run created destination: %v", err)
 	}
 }

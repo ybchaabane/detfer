@@ -2,9 +2,11 @@ package planner
 
 import (
 	"fmt"
+	"strings"
+
 	"route-xfer/internal/config"
 	"route-xfer/internal/model"
-	"strings"
+	"route-xfer/internal/pathenv"
 )
 
 func ParseLocation(s string) (model.LocationRef, error) {
@@ -37,12 +39,32 @@ func Plan(c config.Config, src, dst string) (model.Route, error) {
 	if sl.Node == "" || dl.Node == "" {
 		return model.Route{}, fmt.Errorf("filesystem locations require nodes")
 	}
+	for _, location := range []struct {
+		name string
+		root string
+		path string
+	}{
+		{s.Location, sl.Root, s.Path},
+		{d.Location, dl.Root, d.Path},
+	} {
+		if _, err := pathenv.Join(location.root, location.path); err != nil {
+			return model.Route{}, fmt.Errorf("location %q: %w", location.name, err)
+		}
+	}
+	sourceNode, ok := c.Nodes[sl.Node]
+	if !ok || sourceNode.SSH == "" {
+		return model.Route{}, fmt.Errorf("source node %q has no SSH alias", sl.Node)
+	}
 	executor, direction := dl.Node, model.Pull
 	if executor == sl.Node {
 		direction = model.Local
 	}
-	if _, ok := c.Nodes[executor]; !ok {
-		return model.Route{}, fmt.Errorf("executor node %q is not configured", executor)
+	executorNode, ok := c.Nodes[executor]
+	if !ok || executorNode.SSH == "" {
+		return model.Route{}, fmt.Errorf("executor node %q has no SSH alias", executor)
+	}
+	if direction == model.Pull && !executorNode.ForwardAgent {
+		return model.Route{}, fmt.Errorf("executor node %q requires forward_agent for a cross-node route", executor)
 	}
 	return model.Route{Source: s, Destination: d, Executor: executor, Engine: "rsync", Direction: direction, Relay: false}, nil
 }

@@ -24,7 +24,7 @@ func RemotePullWithOptions(managedConfig, source, destination string, options Op
 	}
 	args := []string{"--archive", "--partial", "--protect-args"}
 	if options.DryRun {
-		args = append(args, "--dry-run")
+		args = append(args, "--dry-run", "--itemize-changes")
 	}
 	if options.Progress {
 		args = append(args, "--info=progress2")
@@ -43,7 +43,7 @@ func LocalCopyWithOptions(source, destination string, options Options) process.C
 	}
 	args := []string{"--archive", "--partial", "--protect-args"}
 	if options.DryRun {
-		args = append(args, "--dry-run")
+		args = append(args, "--dry-run", "--itemize-changes")
 	}
 	if options.Progress {
 		args = append(args, "--info=progress2")

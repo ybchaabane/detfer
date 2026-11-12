@@ -30,6 +30,9 @@ Without `--overwrite`, a new submission fails before a worker is launched if
 the destination exists. A failed, interrupted, cancelled, or
 authentication-required job can still be retried so its partial transfer can
 resume.
+`AUTH_REQUIRED` is reserved for an explicit SSH authentication diagnostic;
+connection loss and other rsync failures are reported as `FAILED` and remain
+retryable.
 
 ## Previewing a transfer
 
@@ -80,6 +83,16 @@ verification socket directories without changing them; `gc NODE` attempts
 safe cleanup. A group without a matching recorded child is left untouched.
 GC does not delete partial destinations, completed job records, or installed
 runtime versions.
+
+## Retention
+
+`prune NODE` previews terminal job records and unused installed runtime versions
+older than 30 days. `prune NODE --apply` removes only the listed tool-owned
+records and versions after rechecking eligibility. Pruning is never automatic.
+It leaves source and destination data untouched. The current runtime is always
+kept. Any active, unclean, or unreadable job record blocks runtime pruning;
+records with an active process group or verification socket are kept for `gc`
+and inspection.
 
 ## SHA-256 verification
 

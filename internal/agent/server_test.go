@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"route-xfer/internal/process"
 	"route-xfer/internal/protocol"
 	"route-xfer/internal/store"
@@ -221,6 +222,33 @@ func TestRetryRefusesUnidentifiedLiveProcessGroup(t *testing.T) {
 	}
 	if err := syscall.Kill(cmd.Process.Pid, 0); err != nil {
 		t.Fatalf("unidentified process was signalled: %v", err)
+	}
+}
+
+func TestPruneRequiresExplicitApply(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	jobs := store.New(filepath.Join(home, ".local/state/route-xfer/jobs"))
+	stamp := time.Now().Add(-31 * 24 * time.Hour)
+	if err := jobs.Create(store.Job{ID: "executor:old", State: store.Completed, CreatedAt: stamp, UpdatedAt: stamp}); err != nil {
+		t.Fatal(err)
+	}
+	server := Server{Store: jobs}
+	request := protocol.Request{ProtocolMajor: 1, Method: "job.prune", Params: map[string]bool{"apply": false}}
+	preview := server.handle(request)
+	if preview.Error != "" || !strings.Contains(string(preview.Result), `"executor:old"`) {
+		t.Fatalf("prune preview = %+v", preview)
+	}
+	if _, err := jobs.Get("executor:old"); err != nil {
+		t.Fatalf("preview removed job: %v", err)
+	}
+	request.Params = map[string]bool{"apply": true}
+	applied := server.handle(request)
+	if applied.Error != "" || !strings.Contains(string(applied.Result), `"executor:old"`) {
+		t.Fatalf("prune apply = %+v", applied)
+	}
+	if _, err := jobs.Get("executor:old"); !os.IsNotExist(err) {
+		t.Fatalf("expired job remains: %v", err)
 	}
 }
 

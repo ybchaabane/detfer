@@ -15,6 +15,7 @@ import (
 	"route-xfer/internal/engine/rsync"
 	"route-xfer/internal/process"
 	"route-xfer/internal/protocol"
+	"route-xfer/internal/retention"
 	"route-xfer/internal/store"
 	"route-xfer/internal/worker"
 	"time"
@@ -54,7 +55,7 @@ func (s Server) handle(request protocol.Request) protocol.Response {
 	}
 	switch request.Method {
 	case "protocol.handshake":
-		return result(response, protocol.Handshake{Version: s.Version, ProtocolMajor: protocol.Major, ProtocolMinor: s.ProtocolMinor, Capabilities: []string{"protocol.handshake", "endpoint.probe", "transfer.preview", "transfer.verify.sha256", "job.submit", "job.list", "job.get", "job.cancel", "job.retry", "job.gc", "log.read"}})
+		return result(response, protocol.Handshake{Version: s.Version, ProtocolMajor: protocol.Major, ProtocolMinor: s.ProtocolMinor, Capabilities: []string{"protocol.handshake", "endpoint.probe", "transfer.preview", "transfer.verify.sha256", "job.submit", "job.list", "job.get", "job.cancel", "job.retry", "job.gc", "job.prune", "log.read"}})
 	case "endpoint.probe":
 		return result(response, map[string]any{"ready": true})
 	case "transfer.preview":
@@ -65,6 +66,8 @@ func (s Server) handle(request protocol.Request) protocol.Response {
 		return s.list(response)
 	case "job.gc":
 		return s.gc(response, request.Params)
+	case "job.prune":
+		return s.prune(response, request.Params)
 	case "job.get":
 		return s.get(response, request.Params)
 	case "job.cancel":
@@ -650,6 +653,39 @@ func (s Server) gc(response protocol.Response, raw any) protocol.Response {
 	}
 	return result(response, candidates)
 }
+
+func (s Server) prune(response protocol.Response, raw any) protocol.Response {
+	var options struct {
+		Apply bool `json:"apply"`
+	}
+	data, err := json.Marshal(raw)
+	if err != nil {
+		return errorResponse(response, err.Error())
+	}
+	if err := json.Unmarshal(data, &options); err != nil {
+		return errorResponse(response, err.Error())
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return errorResponse(response, err.Error())
+	}
+	service := retention.Service{
+		Jobs:     s.Store,
+		Versions: filepath.Join(home, ".local/libexec/route-xfer/versions"),
+		Current:  filepath.Join(home, ".local/bin/route-xfer"),
+	}
+	var candidates []retention.Candidate
+	if options.Apply {
+		candidates, err = service.Apply()
+	} else {
+		candidates, err = service.Plan()
+	}
+	if err != nil {
+		return errorResponse(response, err.Error())
+	}
+	return result(response, candidates)
+}
+
 func (s Server) retry(response protocol.Response, params any) protocol.Response {
 	id, err := paramsJobID(params)
 	if err != nil {

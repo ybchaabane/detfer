@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"route-xfer/internal/model"
 	"route-xfer/internal/process"
+	"strings"
 	"testing"
 )
 
@@ -52,5 +53,14 @@ func TestSetupValidatesInstalledRuntime(t *testing.T) {
 	}
 	if len(runner.calls) < 10 {
 		t.Fatalf("expected provisioning and validation calls, got %d", len(runner.calls))
+	}
+	locked := false
+	for _, call := range runner.calls {
+		if call.Program == "ssh" && strings.Contains(strings.Join(call.Args, " "), "flock -x") && strings.Contains(strings.Join(call.Args, " "), "/versions/.install.lock") {
+			locked = true
+		}
+	}
+	if !locked {
+		t.Fatal("runtime activation was not protected by the install lock")
 	}
 }

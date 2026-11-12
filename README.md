@@ -8,9 +8,9 @@ support same-node copies or arbitrary multi-hop routes.
 
 ## Get started
 
-Requires Go 1.26, OpenSSH, rsync on the remote nodes, and a local SSH agent
-loaded with the identities needed for both hops. Define nodes and filesystem
-locations in `~/.config/route-xfer/config.toml` using
+Requires Go 1.26, OpenSSH and rsync on the remote nodes, `flock` on the executor,
+and a local SSH agent loaded with the identities needed for both hops. Define
+nodes and filesystem locations in `~/.config/route-xfer/config.toml` using
 [the configuration guide](docs/configuration.md). The destination node must
 have `forward_agent = true`. `ROUTE_XFER_CONFIG` can point to another config file.
 
@@ -47,6 +47,7 @@ copied regular file again on both remotes.
 "$build_dir/route-xfer" status JOB_ID
 "$build_dir/route-xfer" logs JOB_ID --stream stderr
 "$build_dir/route-xfer" gc DEST_NODE --dry-run
+"$build_dir/route-xfer" prune DEST_NODE
 ```
 
 Check the copy at the destination before removing any temporary test data.

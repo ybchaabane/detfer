@@ -89,6 +89,8 @@ func main() {
 		runJobs(os.Args[2:])
 	case "gc":
 		runGC(os.Args[2:])
+	case "prune":
+		runPrune(os.Args[2:])
 	case "status":
 		runStatus(os.Args[2:])
 	case "logs":
@@ -108,7 +110,7 @@ func main() {
 	}
 }
 func usage() {
-	fmt.Println("usage: route-xfer {version|endpoints|plan|setup|doctor|cp|jobs|gc|status|logs|follow|cancel|retry}")
+	fmt.Println("usage: route-xfer {version|endpoints|plan|setup|doctor|cp|jobs|gc|prune|status|logs|follow|cancel|retry}")
 }
 func configPath() string {
 	if p := os.Getenv("ROUTE_XFER_CONFIG"); p != "" {
@@ -564,6 +566,50 @@ func runGC(args []string) {
 	}
 	if len(candidates) == 0 {
 		fmt.Println("gc: no stale active jobs")
+	}
+}
+
+func runPrune(args []string) {
+	fs := flag.NewFlagSet("prune", flag.ExitOnError)
+	apply := fs.Bool("apply", false, "remove eligible records and unused runtime versions")
+	jsonOut := fs.Bool("json", false, "emit JSON")
+	_ = fs.Parse(flagsFirst(args))
+	if fs.NArg() != 1 {
+		fatal(errors.New("prune requires an executor node"))
+	}
+	c := loadConfig()
+	client, node, err := newJobClient(c, fs.Arg(0))
+	if err != nil {
+		fatal(err)
+	}
+	response, err := client.Call(context.Background(), node, protocol.Request{
+		RequestID: fmt.Sprintf("%d", time.Now().UnixNano()),
+		Method:    "job.prune",
+		Params:    map[string]bool{"apply": *apply},
+	})
+	if err != nil {
+		fatal(err)
+	}
+	if *jsonOut {
+		fmt.Println(string(response.Result))
+		return
+	}
+	var candidates []struct {
+		Kind string `json:"kind"`
+		Name string `json:"name"`
+	}
+	if err := json.Unmarshal(response.Result, &candidates); err != nil {
+		fatal(err)
+	}
+	verb := "eligible"
+	if *apply {
+		verb = "removed"
+	}
+	for _, candidate := range candidates {
+		fmt.Printf("%s %s: %s\n", verb, candidate.Kind, candidate.Name)
+	}
+	if len(candidates) == 0 {
+		fmt.Println("prune: no eligible records or runtime versions")
 	}
 }
 

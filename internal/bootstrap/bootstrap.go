@@ -170,13 +170,15 @@ func (s Service) installAt(ctx context.Context, node model.Node, versioned, curr
 	if err := s.copy(ctx, s.Binary, node.SSH+":"+tmp); err != nil {
 		return fmt.Errorf("upload runtime: %w", err)
 	}
-	command := "set -e; chmod 700 -- " + shellQuote(tmp) +
+	installScript := "set -e; chmod 700 -- " + shellQuote(tmp) +
 		"; printf '%s  %s\\n' " + shellQuote(digest) + " " + shellQuote(tmp) + " | sha256sum -c - >/dev/null" +
 		"; " + shellQuote(tmp) + " version --json >/dev/null" +
 		"; if test -e " + shellQuote(versioned) + "; then printf '%s  %s\\n' " + shellQuote(digest) + " " + shellQuote(versioned) + " | sha256sum -c - >/dev/null; rm -- " + shellQuote(tmp) + "; else mv -- " + shellQuote(tmp) + " " + shellQuote(versioned) + "; fi" +
 		"; mkdir -p -- " + shellQuote(filepath.Dir(current)) +
 		"; ln -s -- " + shellQuote(versioned) + " " + shellQuote(link) +
 		"; mv -Tf -- " + shellQuote(link) + " " + shellQuote(current)
+	lock := filepath.Join(filepath.Dir(filepath.Dir(versioned)), ".install.lock")
+	command := "flock -x " + shellQuote(lock) + " sh -c " + shellQuote(installScript)
 	if _, err := s.Runner.Run(ctx, endpoint.Command(node, "sh", "-c", shellQuote(command))); err != nil {
 		return fmt.Errorf("validate and activate runtime: %w", err)
 	}

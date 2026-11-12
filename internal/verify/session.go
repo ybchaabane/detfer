@@ -9,6 +9,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"remote-xfer/internal/process"
 )
 
 // Session owns a foreground SSH master. Closing it waits for the child to exit.
@@ -17,6 +19,8 @@ type Session struct {
 	dir    string
 	cmd    *exec.Cmd
 	done   chan error
+	PID    int
+	Start  string
 }
 
 func (s *Session) Dir() string {
@@ -42,6 +46,7 @@ func OpenSession(ctx context.Context, managedConfig, source string) (*Session, e
 		return nil, err
 	}
 	cmd := exec.CommandContext(ctx, "ssh", "-T", "-F", managedConfig, "-o", "BatchMode=yes", "-M", "-S", socket, "-N", source[:colon])
+	cmd.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGTERM}
 	cmd.Stdout = log
 	cmd.Stderr = log
 	if err := cmd.Start(); err != nil {
@@ -49,8 +54,19 @@ func OpenSession(ctx context.Context, managedConfig, source string) (*Session, e
 		os.RemoveAll(dir)
 		return nil, err
 	}
+	start, alive, identityErr := process.Identity(cmd.Process.Pid)
+	if identityErr != nil || !alive {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+		_ = log.Close()
+		_ = os.RemoveAll(dir)
+		if identityErr == nil {
+			identityErr = fmt.Errorf("SSH exited before its identity could be recorded")
+		}
+		return nil, fmt.Errorf("identify verification SSH process: %v", identityErr)
+	}
 	_ = log.Close()
-	s := &Session{Socket: socket, dir: dir, cmd: cmd, done: make(chan error, 1)}
+	s := &Session{Socket: socket, dir: dir, cmd: cmd, done: make(chan error, 1), PID: cmd.Process.Pid, Start: start}
 	go func() { s.done <- cmd.Wait() }()
 	deadline := time.NewTimer(10 * time.Second)
 	defer deadline.Stop()

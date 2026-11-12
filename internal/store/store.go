@@ -40,6 +40,10 @@ type Job struct {
 	State         State                 `json:"state"`
 	PID           int                   `json:"pid,omitempty"`
 	PIDStart      string                `json:"pid_start,omitempty"`
+	RsyncPID      int                   `json:"rsync_pid,omitempty"`
+	RsyncStart    string                `json:"rsync_start,omitempty"`
+	SSHPID        int                   `json:"ssh_pid,omitempty"`
+	SSHStart      string                `json:"ssh_start,omitempty"`
 	VerifyDir     string                `json:"verify_dir,omitempty"`
 	ExitCode      *int                  `json:"exit_code,omitempty"`
 	Error         string                `json:"error,omitempty"`

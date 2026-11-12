@@ -6,10 +6,12 @@ import (
 	"encoding/json"
 	"io"
 	"os"
+	"os/exec"
 	"remote-xfer/internal/process"
 	"remote-xfer/internal/protocol"
 	"remote-xfer/internal/store"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -194,6 +196,31 @@ func TestGCDetectsVanishedWorkerWithoutSignallingReusedPID(t *testing.T) {
 	job, err = jobs.Get(id)
 	if err != nil || job.State != store.Interrupted {
 		t.Fatalf("gc did not reconcile job: %+v, %v", job, err)
+	}
+}
+
+func TestRetryRefusesUnidentifiedLiveProcessGroup(t *testing.T) {
+	cmd := exec.Command("sleep", "10")
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = cmd.Process.Kill(); _ = cmd.Wait() }()
+	jobs := store.New(t.TempDir())
+	id, err := store.NewID("executor")
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	if err := jobs.Create(store.Job{ID: id, State: store.Interrupted, PID: cmd.Process.Pid, PIDStart: "1", CreatedAt: now, UpdatedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	response := (Server{Store: jobs}).handle(protocol.Request{ProtocolMajor: 1, Method: "job.retry", Params: map[string]string{"job_id": id}})
+	if response.Error == "" || !strings.Contains(response.Error, "retry is blocked") {
+		t.Fatalf("retry result = %+v", response)
+	}
+	if err := syscall.Kill(cmd.Process.Pid, 0); err != nil {
+		t.Fatalf("unidentified process was signalled: %v", err)
 	}
 }
 

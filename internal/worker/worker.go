@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os/exec"
 	"strings"
+	"syscall"
 	"time"
 
 	"remote-xfer/internal/engine/rsync"
@@ -37,7 +38,12 @@ func (s Service) Run(ctx context.Context, id string) error {
 		if err != nil {
 			return s.fail(job, err, "verification SSH session failed")
 		}
-		_, err = s.Store.Update(id, func(j *store.Job) error { j.VerifyDir = session.Dir(); return nil })
+		_, err = s.Store.Update(id, func(j *store.Job) error {
+			j.VerifyDir = session.Dir()
+			j.SSHPID = session.PID
+			j.SSHStart = session.Start
+			return nil
+		})
 		if err != nil {
 			_ = session.Close()
 			return err
@@ -59,6 +65,7 @@ func (s Service) Run(ctx context.Context, id string) error {
 		options.ControlPath = session.Socket
 	}
 	cmd := rsync.RemotePullWithOptions(job.Spec.ManagedConfig, source, destination, options).Exec(ctx)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGTERM}
 	progressOutput := &progressWriter{store: s.Store, id: id}
 	cmd.Stdout = progressOutput
 	cmd.Stderr = &logWriter{store: s.Store, id: id, stream: "stderr"}
@@ -67,6 +74,24 @@ func (s Service) Run(ctx context.Context, id string) error {
 		job, _ = s.Store.Get(id)
 		_, _ = s.Store.Update(id, func(j *store.Job) error { j.Error = err.Error(); j.UpdatedAt = time.Now(); return nil })
 		return s.transition(job, store.Failed, "rsync failed to start")
+	}
+	rsyncStart, alive, identityErr := process.Identity(cmd.Process.Pid)
+	if identityErr != nil || !alive {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+		if identityErr == nil {
+			identityErr = fmt.Errorf("rsync exited before its identity could be recorded")
+		}
+		return errors.Join(fmt.Errorf("identify rsync process: %v", identityErr), closeSession())
+	}
+	if _, err := s.Store.Update(id, func(j *store.Job) error {
+		j.RsyncPID = cmd.Process.Pid
+		j.RsyncStart = rsyncStart
+		return nil
+	}); err != nil {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+		return errors.Join(err, closeSession())
 	}
 	job, _ = s.Store.Get(id)
 	if err := s.transition(job, store.Running, "rsync started"); err != nil {

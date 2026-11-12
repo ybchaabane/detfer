@@ -276,7 +276,9 @@ func (s Server) launch(job store.Job) error {
 	start, alive, err := process.Identity(cmd.Process.Pid)
 	if err != nil || !alive {
 		_ = cmd.Process.Kill()
-		if err == nil { err = fmt.Errorf("worker exited before its identity could be recorded") }
+		if err == nil {
+			err = fmt.Errorf("worker exited before its identity could be recorded")
+		}
 		return fmt.Errorf("identify worker process: %v", err)
 	}
 	current, err := s.Store.Update(job.ID, func(j *store.Job) error {
@@ -399,7 +401,9 @@ func (s Server) cancel(response protocol.Response, params any) protocol.Response
 	}
 	from := j.State
 	j, err = s.Store.Update(id, func(current *store.Job) error {
-		if current.State == store.Completed { return fmt.Errorf("job completed while cancellation was in progress") }
+		if current.State == store.Completed {
+			return fmt.Errorf("job completed while cancellation was in progress")
+		}
 		from = current.State
 		current.State = store.Cancelled
 		current.VerifyDir = ""
@@ -421,6 +425,73 @@ func waitGroupGone(pgid int, timeout time.Duration) bool {
 		time.Sleep(50 * time.Millisecond)
 	}
 	return syscall.Kill(-pgid, 0) == syscall.ESRCH
+}
+
+func ownedGroupMember(job store.Job) (bool, error) {
+	for _, child := range []struct {
+		pid   int
+		start string
+	}{
+		{job.RsyncPID, job.RsyncStart},
+		{job.SSHPID, job.SSHStart},
+	} {
+		if child.pid <= 0 || child.start == "" {
+			continue
+		}
+		info, err := process.Inspect(child.pid)
+		if err != nil {
+			return false, err
+		}
+		if info.Alive && info.Start == child.start && info.Group == job.PID && info.Session == job.PID {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// stopOrphanGroup signals only a group still anchored by a recorded child.
+func stopOrphanGroup(job store.Job) error {
+	if job.PID <= 0 || syscall.Kill(-job.PID, 0) == syscall.ESRCH {
+		return nil
+	}
+	owned, err := ownedGroupMember(job)
+	if err != nil {
+		return err
+	}
+	if !owned {
+		return fmt.Errorf("process group %d remains but no recorded child identifies it; retry is blocked", job.PID)
+	}
+	// Recheck the anchor immediately before signalling to avoid using a stale PID.
+	owned, err = ownedGroupMember(job)
+	if err != nil {
+		return err
+	}
+	if !owned {
+		return fmt.Errorf("process group %d changed while inspecting it; retry is blocked", job.PID)
+	}
+	if err := syscall.Kill(-job.PID, syscall.SIGTERM); err != nil && err != syscall.ESRCH {
+		return err
+	}
+	if waitGroupGone(job.PID, 3*time.Second) {
+		return nil
+	}
+	owned, err = ownedGroupMember(job)
+	if err != nil {
+		return err
+	}
+	if !owned {
+		if syscall.Kill(-job.PID, 0) == syscall.ESRCH {
+			return nil
+		}
+		return fmt.Errorf("process group %d remains after TERM without a recorded live child; retry is blocked", job.PID)
+	}
+	if err := syscall.Kill(-job.PID, syscall.SIGKILL); err != nil && err != syscall.ESRCH {
+		return err
+	}
+	if !waitGroupGone(job.PID, 3*time.Second) {
+		return fmt.Errorf("process group %d remained after SIGKILL", job.PID)
+	}
+	return nil
 }
 
 func active(state store.State) bool {
@@ -458,6 +529,7 @@ func (s Server) reconcileOne(id string) error {
 	if alive && (job.PIDStart == "" || start == job.PIDStart) {
 		return nil
 	}
+	cleanupErr := stopOrphanGroup(job)
 	from := job.State
 	changed := false
 	_, err = s.Store.Update(id, func(j *store.Job) error {
@@ -465,6 +537,9 @@ func (s Server) reconcileOne(id string) error {
 			from = j.State
 			j.State = store.Interrupted
 			j.Error = "worker exited without recording a result"
+			if cleanupErr != nil {
+				j.Error += "; " + cleanupErr.Error()
+			}
 			j.UpdatedAt = time.Now()
 			changed = true
 		}
@@ -475,7 +550,7 @@ func (s Server) reconcileOne(id string) error {
 	}
 	if changed {
 		_ = s.Store.AppendEvent(id, store.Event{Time: time.Now(), Type: "state_change", From: from, To: store.Interrupted, Message: "worker disappeared"})
-		if syscall.Kill(-job.PID, 0) == syscall.ESRCH {
+		if cleanupErr == nil && syscall.Kill(-job.PID, 0) == syscall.ESRCH {
 			if err := cleanupVerifyDir(job.VerifyDir); err != nil {
 				return err
 			}
@@ -525,6 +600,27 @@ func (s Server) gc(response protocol.Response, raw any) protocol.Response {
 	}
 	candidates := []gcCandidate{}
 	for _, job := range jobs {
+		if !active(job.State) && job.PID > 0 && syscall.Kill(-job.PID, 0) != syscall.ESRCH {
+			owned, err := ownedGroupMember(job)
+			if err != nil {
+				return errorResponse(response, err.Error())
+			}
+			action := "process group present without a matching recorded child; leave untouched"
+			if owned {
+				action = "stop orphaned job process group"
+			}
+			candidates = append(candidates, gcCandidate{JobID: job.ID, State: job.State, Action: action})
+			if !options.DryRun && owned {
+				if err := stopOrphanGroup(job); err != nil {
+					return errorResponse(response, err.Error())
+				}
+				if err := cleanupVerifyDir(job.VerifyDir); err != nil {
+					return errorResponse(response, err.Error())
+				}
+				_, _ = s.Store.Update(job.ID, func(j *store.Job) error { j.VerifyDir = ""; return nil })
+			}
+			continue
+		}
 		if !active(job.State) && job.VerifyDir != "" && (job.PID <= 0 || syscall.Kill(-job.PID, 0) == syscall.ESRCH) {
 			candidates = append(candidates, gcCandidate{JobID: job.ID, State: job.State, Action: "remove orphaned verification socket"})
 			if !options.DryRun {
@@ -566,6 +662,21 @@ func (s Server) retry(response protocol.Response, params any) protocol.Response 
 	if j.State != store.Failed && j.State != store.AuthRequired && j.State != store.Interrupted && j.State != store.Cancelled {
 		return errorResponse(response, "job is not retryable")
 	}
+	if j.PID > 0 {
+		start, alive, err := process.Identity(j.PID)
+		if err != nil {
+			return errorResponse(response, err.Error())
+		}
+		if alive && start == j.PIDStart {
+			return errorResponse(response, "previous worker is still alive; retry is blocked")
+		}
+		if err := stopOrphanGroup(j); err != nil {
+			return errorResponse(response, err.Error())
+		}
+	}
+	if err := cleanupVerifyDir(j.VerifyDir); err != nil {
+		return errorResponse(response, err.Error())
+	}
 	from := j.State
 	j, err = s.Store.Update(id, func(current *store.Job) error {
 		if current.State != store.Failed && current.State != store.AuthRequired && current.State != store.Interrupted && current.State != store.Cancelled {
@@ -577,6 +688,11 @@ func (s Server) retry(response protocol.Response, params any) protocol.Response 
 		current.Verification = nil
 		current.PID = 0
 		current.PIDStart = ""
+		current.RsyncPID = 0
+		current.RsyncStart = ""
+		current.SSHPID = 0
+		current.SSHStart = ""
+		current.VerifyDir = ""
 		current.UpdatedAt = time.Now()
 		return nil
 	})

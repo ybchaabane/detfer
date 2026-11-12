@@ -79,6 +79,11 @@ else
         : > "$REMOTE_XFER_SYNTH_HOME/retry-mark"
         exit 12
       fi ;;
+    */crash-payload)
+      if [ ! -e "$REMOTE_XFER_SYNTH_HOME/crash-mark" ]; then
+        : > "$REMOTE_XFER_SYNTH_HOME/crash-mark"
+        exec sleep 8
+      fi ;;
     */slow-payload) sleep 3 ;;
   esac
   case "$source_path" in
@@ -204,7 +209,7 @@ fi
 		t.Fatalf("contents verification failed: %+v", contentsJob)
 	}
 
-	for _, name := range []string{"retry-payload", "slow-payload"} {
+	for _, name := range []string{"retry-payload", "slow-payload", "crash-payload"} {
 		if err := os.WriteFile(filepath.Join(sourceRoot, name), payload, 0600); err != nil {
 			t.Fatal(err)
 		}
@@ -244,5 +249,63 @@ fi
 	slowJob = waitJob(slowJob.ID)
 	if slowJob.State != store.Completed {
 		t.Fatalf("cancelled job did not complete on retry: %+v", slowJob)
+	}
+	var crashed store.Job
+	if err := json.Unmarshal(run("cp", "--json", "src:crash-payload", "dst:crash-retried"), &crashed); err != nil {
+		t.Fatal(err)
+	}
+	if crashed.State != store.Running || crashed.RsyncPID <= 0 || crashed.RsyncStart == "" {
+		t.Fatalf("crash test job did not record its child: %+v", crashed)
+	}
+	if err := syscall.Kill(crashed.PID, syscall.SIGKILL); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(2200 * time.Millisecond)
+	if err := json.Unmarshal(run("status", crashed.ID, "--json"), &crashed); err != nil {
+		t.Fatal(err)
+	}
+	if crashed.State != store.Interrupted {
+		t.Fatalf("vanished worker not reconciled: %+v", crashed)
+	}
+	if err := syscall.Kill(-crashed.PID, 0); err != syscall.ESRCH {
+		t.Fatalf("crashed job left process group %d alive: %v", crashed.PID, err)
+	}
+	if err := json.Unmarshal(run("retry", crashed.ID, "--json"), &crashed); err != nil {
+		t.Fatal(err)
+	}
+	crashed = waitJob(crashed.ID)
+	if crashed.State != store.Completed {
+		t.Fatalf("crashed job did not complete on retry: %+v", crashed)
+	}
+	if err := os.Remove(filepath.Join(executorHome, "crash-mark")); err != nil {
+		t.Fatal(err)
+	}
+	var verifiedCrash store.Job
+	if err := json.Unmarshal(run("cp", "--verify", "--json", "src:crash-payload", "dst:verified-crash-retried"), &verifiedCrash); err != nil {
+		t.Fatal(err)
+	}
+	if verifiedCrash.State != store.Running || verifiedCrash.VerifyDir == "" || verifiedCrash.SSHPID <= 0 {
+		t.Fatalf("verified crash test did not record its SSH child: %+v", verifiedCrash)
+	}
+	socketDir := verifiedCrash.VerifyDir
+	if err := syscall.Kill(verifiedCrash.PID, syscall.SIGKILL); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(2200 * time.Millisecond)
+	if err := json.Unmarshal(run("status", verifiedCrash.ID, "--json"), &verifiedCrash); err != nil {
+		t.Fatal(err)
+	}
+	if verifiedCrash.State != store.Interrupted {
+		t.Fatalf("verified crash not reconciled: %+v", verifiedCrash)
+	}
+	if _, err := os.Stat(socketDir); !os.IsNotExist(err) {
+		t.Fatalf("orphaned verification socket directory remains: %v", err)
+	}
+	if err := json.Unmarshal(run("retry", verifiedCrash.ID, "--json"), &verifiedCrash); err != nil {
+		t.Fatal(err)
+	}
+	verifiedCrash = waitJob(verifiedCrash.ID)
+	if verifiedCrash.State != store.Completed || verifiedCrash.Verification == nil {
+		t.Fatalf("verified crash retry did not verify: %+v", verifiedCrash)
 	}
 }

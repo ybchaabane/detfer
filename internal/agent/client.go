@@ -4,10 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"remote-xfer/internal/endpoint"
-	"remote-xfer/internal/model"
-	"remote-xfer/internal/process"
-	"remote-xfer/internal/protocol"
+	"route-xfer/internal/endpoint"
+	"route-xfer/internal/model"
+	"route-xfer/internal/process"
+	"route-xfer/internal/protocol"
 )
 
 type Client struct {

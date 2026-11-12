@@ -6,10 +6,10 @@ import (
 	"fmt"
 	"time"
 
-	"remote-xfer/internal/agent"
-	"remote-xfer/internal/model"
-	"remote-xfer/internal/protocol"
-	"remote-xfer/internal/store"
+	"route-xfer/internal/agent"
+	"route-xfer/internal/model"
+	"route-xfer/internal/protocol"
+	"route-xfer/internal/store"
 )
 
 type Backend interface {

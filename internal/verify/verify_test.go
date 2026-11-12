@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"remote-xfer/internal/process"
+	"route-xfer/internal/process"
 )
 
 type localSourceRunner struct{ source string }

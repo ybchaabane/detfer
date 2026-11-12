@@ -9,12 +9,12 @@ import (
 	"syscall"
 	"time"
 
-	"remote-xfer/internal/engine/rsync"
-	"remote-xfer/internal/pathenv"
-	"remote-xfer/internal/process"
-	"remote-xfer/internal/protocol"
-	"remote-xfer/internal/store"
-	"remote-xfer/internal/verify"
+	"route-xfer/internal/engine/rsync"
+	"route-xfer/internal/pathenv"
+	"route-xfer/internal/process"
+	"route-xfer/internal/protocol"
+	"route-xfer/internal/store"
+	"route-xfer/internal/verify"
 )
 
 type Service struct{ Store *store.FileStore }

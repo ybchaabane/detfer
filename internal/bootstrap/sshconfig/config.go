@@ -3,7 +3,7 @@ package sshconfig
 import (
 	"fmt"
 	"path/filepath"
-	"remote-xfer/internal/model"
+	"route-xfer/internal/model"
 	"strings"
 )
 

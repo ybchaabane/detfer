@@ -16,19 +16,19 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	"remote-xfer/internal/agent"
-	"remote-xfer/internal/bootstrap"
-	"remote-xfer/internal/bootstrap/sshconfig"
-	"remote-xfer/internal/config"
-	"remote-xfer/internal/endpoint"
-	"remote-xfer/internal/model"
-	"remote-xfer/internal/pathenv"
-	"remote-xfer/internal/planner"
-	"remote-xfer/internal/process"
-	"remote-xfer/internal/protocol"
-	"remote-xfer/internal/store"
-	"remote-xfer/internal/tui"
-	"remote-xfer/internal/worker"
+	"route-xfer/internal/agent"
+	"route-xfer/internal/bootstrap"
+	"route-xfer/internal/bootstrap/sshconfig"
+	"route-xfer/internal/config"
+	"route-xfer/internal/endpoint"
+	"route-xfer/internal/model"
+	"route-xfer/internal/pathenv"
+	"route-xfer/internal/planner"
+	"route-xfer/internal/process"
+	"route-xfer/internal/protocol"
+	"route-xfer/internal/store"
+	"route-xfer/internal/tui"
+	"route-xfer/internal/worker"
 )
 
 const version = "0.1.0-dev"
@@ -53,7 +53,7 @@ func main() {
 		return
 	}
 	if len(os.Args) == 3 && os.Args[1] == "worker" {
-		if os.Getenv("REMOTE_XFER_WORKER_START_GATE") == "1" {
+		if os.Getenv("ROUTE_XFER_WORKER_START_GATE") == "1" {
 			var signal [1]byte
 			if _, err := io.ReadFull(os.Stdin, signal[:]); err != nil || signal[0] != 1 {
 				fatal(errors.New("worker startup signal was not received"))
@@ -108,41 +108,20 @@ func main() {
 	}
 }
 func usage() {
-	fmt.Println("usage: remote-xfer {version|endpoints|plan|setup|doctor|cp|jobs|gc|status|logs|follow|cancel|retry}")
+	fmt.Println("usage: route-xfer {version|endpoints|plan|setup|doctor|cp|jobs|gc|status|logs|follow|cancel|retry}")
 }
 func configPath() string {
-	if p := os.Getenv("REMOTE_XFER_CONFIG"); p != "" {
-		return p
-	}
-	if p := os.Getenv("SSH_XFER_CONFIG"); p != "" {
+	if p := os.Getenv("ROUTE_XFER_CONFIG"); p != "" {
 		return p
 	}
 	if d, err := os.UserConfigDir(); err == nil {
-		current := filepath.Join(d, "remote-xfer", "config.toml")
-		if _, err := os.Stat(current); err == nil || !errors.Is(err, os.ErrNotExist) {
-			return current
-		}
-		legacy := filepath.Join(d, "ssh-xfer", "config.toml")
-		if _, err := os.Stat(legacy); err == nil {
-			return legacy
-		}
-		return current
+		return filepath.Join(d, "route-xfer", "config.toml")
 	}
 	return "config.toml"
 }
 
-// Existing pre-rename jobs remain visible until their state is migrated.
-// Fresh installations use the remote-xfer state directory.
 func jobStoreRoot(home string) string {
-	current := filepath.Join(home, ".local/state/remote-xfer/jobs")
-	if _, err := os.Stat(current); err == nil || !errors.Is(err, os.ErrNotExist) {
-		return current
-	}
-	legacy := filepath.Join(home, ".local/state/ssh-xfer/jobs")
-	if _, err := os.Stat(legacy); err == nil {
-		return legacy
-	}
-	return current
+	return filepath.Join(home, ".local/state/route-xfer/jobs")
 }
 func loadConfig() config.Config {
 	c, err := config.Load(configPath())
@@ -467,12 +446,12 @@ func buildTransfer(ctx context.Context, c config.Config, source, destination str
 	options.Engine = route.Engine
 	options.Source = sourceLoc.Node + ":" + sourcePath
 	options.Destination = destinationPath
-	options.ManagedConfig = path.Join(home, ".config/remote-xfer/ssh/config")
+	options.ManagedConfig = path.Join(home, ".config/route-xfer/ssh/config")
 	options.SourceRoot = sourceLoc.Root
 	options.SourcePath = route.Source.Path
 	options.DestinationRoot = destLoc.Root
 	options.DestinationPath = route.Destination.Path
-	client := agent.Client{Runner: process.OSRunner{}, AgentPath: path.Join(home, ".local/bin/remote-xfer")}
+	client := agent.Client{Runner: process.OSRunner{}, AgentPath: path.Join(home, ".local/bin/route-xfer")}
 	if options.Verify && !options.DryRun {
 		if err := requireVerificationCapability(ctx, client, executor); err != nil {
 			return agent.Client{}, model.Node{}, model.Route{}, protocol.TransferSpec{}, err
@@ -756,7 +735,7 @@ func newJobClient(c config.Config, name string) (agent.Client, model.Node, error
 	if err != nil {
 		return agent.Client{}, node, err
 	}
-	return agent.Client{Runner: process.OSRunner{}, AgentPath: path.Join(home, ".local/bin/remote-xfer")}, node, nil
+	return agent.Client{Runner: process.OSRunner{}, AgentPath: path.Join(home, ".local/bin/route-xfer")}, node, nil
 }
 func clientForJob(c config.Config, id string) (agent.Client, model.Node) {
 	p := strings.IndexByte(id, ':')

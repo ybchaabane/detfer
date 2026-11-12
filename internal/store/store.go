@@ -13,8 +13,8 @@ import (
 	"syscall"
 	"time"
 
-	"remote-xfer/internal/model"
-	"remote-xfer/internal/protocol"
+	"route-xfer/internal/model"
+	"route-xfer/internal/protocol"
 )
 
 type State string

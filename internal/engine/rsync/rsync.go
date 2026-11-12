@@ -1,6 +1,6 @@
 package rsync
 
-import "remote-xfer/internal/process"
+import "route-xfer/internal/process"
 
 type Options struct {
 	DryRun      bool

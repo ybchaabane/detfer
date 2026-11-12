@@ -6,9 +6,9 @@ import (
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
-	"remote-xfer/internal/model"
-	"remote-xfer/internal/protocol"
-	"remote-xfer/internal/store"
+	"route-xfer/internal/model"
+	"route-xfer/internal/protocol"
+	"route-xfer/internal/store"
 )
 
 type fakeBackend struct{ jobs []store.Job }
@@ -19,7 +19,7 @@ func (f fakeBackend) Retry(context.Context, string) (store.Job, error)  { return
 func (f fakeBackend) Logs(context.Context, string) (string, error)      { return "log", nil }
 func TestModelRendersJobs(t *testing.T) {
 	m := New(fakeBackend{jobs: []store.Job{{ID: "gamma:abc", State: store.Running}}})
-	if !strings.Contains(m.View(), "remote-xfer jobs") {
+	if !strings.Contains(m.View(), "route-xfer jobs") {
 		t.Fatal("missing title")
 	}
 }

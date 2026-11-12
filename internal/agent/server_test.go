@@ -7,9 +7,9 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"remote-xfer/internal/process"
-	"remote-xfer/internal/protocol"
-	"remote-xfer/internal/store"
+	"route-xfer/internal/process"
+	"route-xfer/internal/protocol"
+	"route-xfer/internal/store"
 	"strings"
 	"syscall"
 	"testing"
@@ -17,12 +17,12 @@ import (
 )
 
 func TestMain(m *testing.M) {
-	if len(os.Args) == 3 && os.Args[1] == "worker" && os.Getenv("REMOTE_XFER_TEST_STORE") != "" {
+	if len(os.Args) == 3 && os.Args[1] == "worker" && os.Getenv("ROUTE_XFER_TEST_STORE") != "" {
 		var signal [1]byte
 		if _, err := io.ReadFull(os.Stdin, signal[:]); err != nil || signal[0] != 1 {
 			os.Exit(2)
 		}
-		jobs := store.New(os.Getenv("REMOTE_XFER_TEST_STORE"))
+		jobs := store.New(os.Getenv("ROUTE_XFER_TEST_STORE"))
 		job, err := jobs.Get(os.Args[2])
 		if err != nil || job.PID == 0 {
 			os.Exit(2)
@@ -59,9 +59,9 @@ func TestServeHandshake(t *testing.T) {
 
 func TestSubmitCreatesPersistedJob(t *testing.T) {
 	root := t.TempDir()
-	t.Setenv("REMOTE_XFER_TEST_STORE", root)
+	t.Setenv("ROUTE_XFER_TEST_STORE", root)
 	server := Server{Store: store.New(root), Executor: "gamma"}
-	response := server.handle(protocol.Request{ProtocolMajor: 1, Method: "job.submit", Params: protocol.JobSubmit{Executor: "gamma", Spec: protocol.TransferSpec{Engine: "rsync", Source: "alpha:/data/a b", Destination: "/project/a b", ManagedConfig: "/home/u/.config/remote-xfer/ssh/config"}}})
+	response := server.handle(protocol.Request{ProtocolMajor: 1, Method: "job.submit", Params: protocol.JobSubmit{Executor: "gamma", Spec: protocol.TransferSpec{Engine: "rsync", Source: "alpha:/data/a b", Destination: "/project/a b", ManagedConfig: "/home/u/.config/route-xfer/ssh/config"}}})
 	if response.Error != "" {
 		t.Fatal(response.Error)
 	}
@@ -99,7 +99,7 @@ func TestSubmitRejectsExistingDestinationUnlessOverwritten(t *testing.T) {
 func TestSubmitAllowsExistingDestinationWithOverwrite(t *testing.T) {
 	destination := t.TempDir()
 	root := t.TempDir()
-	t.Setenv("REMOTE_XFER_TEST_STORE", root)
+	t.Setenv("ROUTE_XFER_TEST_STORE", root)
 	server := Server{Store: store.New(root), Executor: "gamma"}
 	response := server.handle(protocol.Request{ProtocolMajor: 1, Method: "job.submit", Params: protocol.JobSubmit{
 		Executor: "gamma",
@@ -122,7 +122,7 @@ func TestSubmitAllowsExistingDestinationWithOverwrite(t *testing.T) {
 
 func TestRetryKeepsControlConnectionUntilWorkerReady(t *testing.T) {
 	root := t.TempDir()
-	t.Setenv("REMOTE_XFER_TEST_STORE", root)
+	t.Setenv("ROUTE_XFER_TEST_STORE", root)
 	jobs := store.New(root)
 	id, err := store.NewID("executor")
 	if err != nil {

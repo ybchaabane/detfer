@@ -1,8 +1,8 @@
 package planner
 
 import (
-	"remote-xfer/internal/config"
-	"remote-xfer/internal/model"
+	"route-xfer/internal/config"
+	"route-xfer/internal/model"
 	"testing"
 )
 

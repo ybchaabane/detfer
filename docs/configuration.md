@@ -45,7 +45,7 @@ root = "$PROJECT/example"
 [locations.gamma-work]
 type = "filesystem"
 node = "gamma"
-root = "${WORK}/remote-xfer"
+root = "${WORK}/route-xfer"
 ```
 
 The controller does not expand these values. It sends the configured

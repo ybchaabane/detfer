@@ -34,15 +34,15 @@ destination. It does not modify the source.
    root = "/ABSOLUTE/EXECUTOR/TEST/ROOT"
    ```
 
-3. In the same shell, set `REMOTE_XFER_CONFIG` to that file and build a static
+3. In the same shell, set `ROUTE_XFER_CONFIG` to that file and build a static
    binary into a new temporary directory:
 
    ```bash
-   export REMOTE_XFER_CONFIG="$HOME/.config/remote-xfer/config.toml"
+   export ROUTE_XFER_CONFIG="$HOME/.config/route-xfer/config.toml"
    build_dir=$(mktemp -d)
-   CGO_ENABLED=0 go build -o "$build_dir/remote-xfer" .
-   "$build_dir/remote-xfer" setup executor --targets executor,source --binary "$build_dir/remote-xfer"
-   "$build_dir/remote-xfer" doctor executor --targets executor,source
+   CGO_ENABLED=0 go build -o "$build_dir/route-xfer" .
+   "$build_dir/route-xfer" setup executor --targets executor,source --binary "$build_dir/route-xfer"
+   "$build_dir/route-xfer" doctor executor --targets executor,source
    ```
 
 ## Copy and inspect
@@ -52,19 +52,19 @@ name below the executor root and confirm it does not exist. Replace `FILE` and
 `UNIQUE_DESTINATION` in these commands:
 
 ```bash
-"$build_dir/remote-xfer" plan source-test:FILE executor-test:UNIQUE_DESTINATION
-"$build_dir/remote-xfer" cp --dry-run source-test:FILE executor-test:UNIQUE_DESTINATION
-"$build_dir/remote-xfer" cp source-test:FILE executor-test:UNIQUE_DESTINATION
-"$build_dir/remote-xfer" cp --verify source-test:FILE executor-test:ANOTHER_UNIQUE_DESTINATION
+"$build_dir/route-xfer" plan source-test:FILE executor-test:UNIQUE_DESTINATION
+"$build_dir/route-xfer" cp --dry-run source-test:FILE executor-test:UNIQUE_DESTINATION
+"$build_dir/route-xfer" cp source-test:FILE executor-test:UNIQUE_DESTINATION
+"$build_dir/route-xfer" cp --verify source-test:FILE executor-test:ANOTHER_UNIQUE_DESTINATION
 ```
 
 The last command prints a job ID. After it exits, run a new CLI process in the
 same shell to check the persisted job:
 
 ```bash
-"$build_dir/remote-xfer" status JOB_ID
-"$build_dir/remote-xfer" logs JOB_ID --stream stderr
-"$build_dir/remote-xfer" logs JOB_ID --stream stdout
+"$build_dir/route-xfer" status JOB_ID
+"$build_dir/route-xfer" logs JOB_ID --stream stderr
+"$build_dir/route-xfer" logs JOB_ID --stream stdout
 ```
 
 Wait for `COMPLETED`, then compare SHA-256 hashes of the exact source and

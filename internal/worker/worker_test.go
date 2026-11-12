@@ -4,9 +4,9 @@ import (
 	"context"
 	"os"
 	"path/filepath"
-	"remote-xfer/internal/model"
-	"remote-xfer/internal/protocol"
-	"remote-xfer/internal/store"
+	"route-xfer/internal/model"
+	"route-xfer/internal/protocol"
+	"route-xfer/internal/store"
 	"testing"
 	"time"
 )

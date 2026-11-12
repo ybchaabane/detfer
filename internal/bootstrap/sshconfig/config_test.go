@@ -6,18 +6,18 @@ import (
 )
 
 func TestRenderUsesPublicSelector(t *testing.T) {
-	got, err := Render([]Host{{Alias: "alpha", HostName: "login.example", User: "u1", PublicKey: "alpha.pub"}}, "/home/u/.config/remote-xfer/ssh")
+	got, err := Render([]Host{{Alias: "alpha", HostName: "login.example", User: "u1", PublicKey: "alpha.pub"}}, "/home/u/.config/route-xfer/ssh")
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "Host alpha\n    HostName login.example\n    User u1\n    IdentityFile /home/u/.config/remote-xfer/ssh/keys/alpha.pub\n    IdentitiesOnly yes\n\n"
+	want := "Host alpha\n    HostName login.example\n    User u1\n    IdentityFile /home/u/.config/route-xfer/ssh/keys/alpha.pub\n    IdentitiesOnly yes\n\n"
 	if got != want {
 		t.Fatalf("config mismatch:\n%s", got)
 	}
 }
 
 func TestRenderIncludesAllTargets(t *testing.T) {
-	got, err := Render([]Host{{Alias: "alpha", HostName: "alpha-login.example", PublicKey: "alpha.pub"}, {Alias: "beta", HostName: "beta-login.example", PublicKey: "beta.pub"}}, "/home/u/.config/remote-xfer/ssh")
+	got, err := Render([]Host{{Alias: "alpha", HostName: "alpha-login.example", PublicKey: "alpha.pub"}, {Alias: "beta", HostName: "beta-login.example", PublicKey: "beta.pub"}}, "/home/u/.config/route-xfer/ssh")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -27,11 +27,11 @@ func TestRenderIncludesAllTargets(t *testing.T) {
 }
 
 func TestRenderUsesToolOwnedKnownHosts(t *testing.T) {
-	got, err := Render([]Host{{Alias: "alpha", HostName: "alpha-login.example", PublicKey: "alpha.pub", KnownHosts: "/home/u/.config/remote-xfer/ssh/known_hosts"}}, "/home/u/.config/remote-xfer/ssh")
+	got, err := Render([]Host{{Alias: "alpha", HostName: "alpha-login.example", PublicKey: "alpha.pub", KnownHosts: "/home/u/.config/route-xfer/ssh/known_hosts"}}, "/home/u/.config/route-xfer/ssh")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(got, "UserKnownHostsFile /home/u/.config/remote-xfer/ssh/known_hosts") {
+	if !strings.Contains(got, "UserKnownHostsFile /home/u/.config/route-xfer/ssh/known_hosts") {
 		t.Fatalf("known_hosts directive missing: %s", got)
 	}
 }

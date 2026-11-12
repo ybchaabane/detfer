@@ -1,5 +1,4 @@
 /.idea/
-/remote-xfer
-/ssh-xfer
+/route-xfer
 /examples/cluster-test.toml
 /.build/

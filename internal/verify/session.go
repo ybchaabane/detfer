@@ -10,7 +10,7 @@ import (
 	"syscall"
 	"time"
 
-	"remote-xfer/internal/process"
+	"route-xfer/internal/process"
 )
 
 // Session owns a foreground SSH master. Closing it waits for the child to exit.
@@ -35,7 +35,7 @@ func OpenSession(ctx context.Context, managedConfig, source string) (*Session, e
 	if colon <= 0 {
 		return nil, fmt.Errorf("verification needs a remote source")
 	}
-	dir, err := os.MkdirTemp("", "remote-xfer-verify-")
+	dir, err := os.MkdirTemp("", "route-xfer-verify-")
 	if err != nil {
 		return nil, err
 	}

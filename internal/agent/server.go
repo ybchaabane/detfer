@@ -12,11 +12,11 @@ import (
 	"strings"
 	"syscall"
 
-	"remote-xfer/internal/engine/rsync"
-	"remote-xfer/internal/process"
-	"remote-xfer/internal/protocol"
-	"remote-xfer/internal/store"
-	"remote-xfer/internal/worker"
+	"route-xfer/internal/engine/rsync"
+	"route-xfer/internal/process"
+	"route-xfer/internal/protocol"
+	"route-xfer/internal/store"
+	"route-xfer/internal/worker"
 	"time"
 )
 
@@ -255,7 +255,7 @@ func (s Server) launch(job store.Job) error {
 	defer readyReader.Close()
 	defer readyWriter.Close()
 	cmd.Stdin = readyReader
-	cmd.Env = append(os.Environ(), "REMOTE_XFER_WORKER_START_GATE=1")
+	cmd.Env = append(os.Environ(), "ROUTE_XFER_WORKER_START_GATE=1")
 	stdout, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
 	if err != nil {
 		return err
@@ -565,7 +565,7 @@ func cleanupVerifyDir(dir string) error {
 		return nil
 	}
 	base := filepath.Base(dir)
-	if !strings.HasPrefix(base, "remote-xfer-verify-") || dir != filepath.Join(os.TempDir(), base) {
+	if !strings.HasPrefix(base, "route-xfer-verify-") || dir != filepath.Join(os.TempDir(), base) {
 		return fmt.Errorf("refusing unexpected verification directory %q", dir)
 	}
 	info, err := os.Lstat(dir)

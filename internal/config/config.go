@@ -4,7 +4,7 @@ import (
 	"bufio"
 	"fmt"
 	"os"
-	"remote-xfer/internal/model"
+	"route-xfer/internal/model"
 	"strconv"
 	"strings"
 )

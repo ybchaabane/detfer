@@ -8,8 +8,8 @@ import (
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
-	"remote-xfer/internal/protocol"
-	"remote-xfer/internal/store"
+	"route-xfer/internal/protocol"
+	"route-xfer/internal/store"
 )
 
 type view string
@@ -396,7 +396,7 @@ func (m Model) View() string {
 		b.WriteString("\nesc/q: back\n")
 		return b.String()
 	}
-	b.WriteString("remote-xfer jobs [filter: " + m.filter + "]\n\n")
+	b.WriteString("route-xfer jobs [filter: " + m.filter + "]\n\n")
 	if m.loading {
 		b.WriteString("loading...\n")
 	} else if len(m.jobs) == 0 {

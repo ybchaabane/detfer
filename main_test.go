@@ -3,60 +3,36 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
-	"remote-xfer/internal/agent"
-	"remote-xfer/internal/model"
-	"remote-xfer/internal/process"
-	"remote-xfer/internal/protocol"
+	"route-xfer/internal/agent"
+	"route-xfer/internal/model"
+	"route-xfer/internal/process"
+	"route-xfer/internal/protocol"
 )
 
-func TestConfigPathPrefersRenamedNameAndKeepsLegacyFallback(t *testing.T) {
+func TestConfigPathUsesRouteName(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", root)
-	t.Setenv("REMOTE_XFER_CONFIG", "")
-	t.Setenv("SSH_XFER_CONFIG", "")
-	current := filepath.Join(root, "remote-xfer/config.toml")
-	legacy := filepath.Join(root, "ssh-xfer/config.toml")
+	t.Setenv("ROUTE_XFER_CONFIG", "")
+	current := filepath.Join(root, "route-xfer/config.toml")
 	if got := configPath(); got != current {
-		t.Fatalf("fresh config path = %q", got)
+		t.Fatalf("config path = %q", got)
 	}
-	if err := os.MkdirAll(filepath.Dir(legacy), 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(legacy, nil, 0600); err != nil {
-		t.Fatal(err)
-	}
-	if got := configPath(); got != legacy {
-		t.Fatalf("legacy config path = %q", got)
-	}
-	t.Setenv("REMOTE_XFER_CONFIG", current)
-	if got := configPath(); got != current {
-		t.Fatalf("explicit config path = %q", got)
+	override := filepath.Join(root, "selected.toml")
+	t.Setenv("ROUTE_XFER_CONFIG", override)
+	if got := configPath(); got != override {
+		t.Fatalf("config override = %q", got)
 	}
 }
 
-func TestJobStoreRootKeepsExistingJobs(t *testing.T) {
+func TestJobStoreRootUsesRouteName(t *testing.T) {
 	home := t.TempDir()
-	current := filepath.Join(home, ".local/state/remote-xfer/jobs")
-	legacy := filepath.Join(home, ".local/state/ssh-xfer/jobs")
-	if got := jobStoreRoot(home); got != current {
-		t.Fatalf("fresh job store = %q", got)
-	}
-	if err := os.MkdirAll(legacy, 0700); err != nil {
-		t.Fatal(err)
-	}
-	if got := jobStoreRoot(home); got != legacy {
-		t.Fatalf("legacy job store = %q", got)
-	}
-	if err := os.MkdirAll(current, 0700); err != nil {
-		t.Fatal(err)
-	}
-	if got := jobStoreRoot(home); got != current {
-		t.Fatalf("current job store = %q", got)
+	want := filepath.Join(home, ".local/state/route-xfer/jobs")
+	if got := jobStoreRoot(home); got != want {
+		t.Fatalf("job store = %q", got)
 	}
 }
 

@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"remote-xfer/internal/model"
+	"route-xfer/internal/model"
 )
 
 const Major = 1

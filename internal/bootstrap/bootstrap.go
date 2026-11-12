@@ -11,14 +11,14 @@ import (
 	"strings"
 	"time"
 
-	"remote-xfer/internal/bootstrap/install"
-	"remote-xfer/internal/bootstrap/sshconfig"
-	"remote-xfer/internal/endpoint"
-	"remote-xfer/internal/model"
-	"remote-xfer/internal/process"
+	"route-xfer/internal/bootstrap/install"
+	"route-xfer/internal/bootstrap/sshconfig"
+	"route-xfer/internal/endpoint"
+	"route-xfer/internal/model"
+	"route-xfer/internal/process"
 )
 
-const toolName = "remote-xfer"
+const toolName = "route-xfer"
 
 var safePath = regexp.MustCompile(`^/[A-Za-z0-9._/+:-]+$`)
 
@@ -95,14 +95,14 @@ func (s Service) Doctor(ctx context.Context, executor model.Node, targets []Targ
 		failures = append(failures, err)
 		return failures
 	}
-	managed := filepath.Join(home, ".config/remote-xfer/ssh/config")
+	managed := filepath.Join(home, ".config/route-xfer/ssh/config")
 	if _, err := s.Runner.Run(ctx, endpoint.Command(executor, "test", "-S", "$SSH_AUTH_SOCK")); err != nil {
 		failures = append(failures, fmt.Errorf("forwarded SSH agent unavailable: %w", err))
 	}
 	if _, err := s.Runner.Run(ctx, endpoint.Command(executor, "ssh-add", "-L")); err != nil {
 		failures = append(failures, fmt.Errorf("forwarded SSH identities unavailable: %w", err))
 	}
-	if _, err := s.Runner.Run(ctx, endpoint.Command(executor, filepath.Join(home, ".local/bin/remote-xfer"), "version", "--json")); err != nil {
+	if _, err := s.Runner.Run(ctx, endpoint.Command(executor, filepath.Join(home, ".local/bin/route-xfer"), "version", "--json")); err != nil {
 		failures = append(failures, fmt.Errorf("remote runtime unavailable: %w", err))
 	}
 	if _, err := s.Runner.Run(ctx, endpoint.Command(executor, "rsync", "--version")); err != nil {
@@ -184,7 +184,7 @@ func (s Service) installAt(ctx context.Context, node model.Node, versioned, curr
 }
 
 func (s Service) configureTargets(ctx context.Context, executor model.Node, home string, targets []Target) error {
-	managedDir := filepath.Join(home, ".config/remote-xfer/ssh")
+	managedDir := filepath.Join(home, ".config/route-xfer/ssh")
 	if _, err := s.Runner.Run(ctx, endpoint.Command(executor, "mkdir", "-p", filepath.Join(managedDir, "keys"))); err != nil {
 		return fmt.Errorf("create managed SSH directory: %w", err)
 	}
@@ -210,7 +210,7 @@ func (s Service) configureTargets(ctx context.Context, executor model.Node, home
 	}
 	knownHostsPath := filepath.Join(managedDir, "known_hosts")
 	if len(knownHosts) > 0 {
-		tmpKnownHosts, err := os.CreateTemp("", "remote-xfer-known-hosts-")
+		tmpKnownHosts, err := os.CreateTemp("", "route-xfer-known-hosts-")
 		if err != nil {
 			return fmt.Errorf("create known_hosts staging file: %w", err)
 		}
@@ -237,7 +237,7 @@ func (s Service) configureTargets(ctx context.Context, executor model.Node, home
 	if err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp("", "remote-xfer-ssh-config-")
+	tmp, err := os.CreateTemp("", "route-xfer-ssh-config-")
 	if err != nil {
 		return fmt.Errorf("create managed SSH config staging file: %w", err)
 	}

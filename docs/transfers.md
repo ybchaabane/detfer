@@ -8,14 +8,14 @@ executor. The controller is not part of the bulk data path.
 The default copies the source path itself:
 
 ```bash
-remote-xfer cp alpha-work:run42 gamma-project:run42
+route-xfer cp alpha-work:run42 gamma-project:run42
 ```
 
 Use `--contents` when the source is a directory and only its contents should
 be copied:
 
 ```bash
-remote-xfer cp --contents alpha-work:run42 gamma-project:run42
+route-xfer cp --contents alpha-work:run42 gamma-project:run42
 ```
 
 The tool does not implement deletion or synchronization. `--overwrite` only
@@ -23,7 +23,7 @@ allows rsync's normal merge/overwrite behavior when the destination already
 exists:
 
 ```bash
-remote-xfer cp --overwrite alpha-work:run42 gamma-project:run42
+route-xfer cp --overwrite alpha-work:run42 gamma-project:run42
 ```
 
 Without `--overwrite`, a new submission fails before a worker is launched if
@@ -37,7 +37,7 @@ resume.
 persistent job:
 
 ```bash
-remote-xfer cp --dry-run alpha-work:run42 gamma-project:run42
+route-xfer cp --dry-run alpha-work:run42 gamma-project:run42
 ```
 
 The preview reports the executor-resolved paths, destination existence, rsync
@@ -50,9 +50,9 @@ Workers retain raw rsync stdout and stderr logs. They also best-effort parse
 `rsync --info=progress2` output into job metadata. Progress is available in:
 
 ```bash
-remote-xfer status JOB
-remote-xfer status JOB --json
-remote-xfer tui --executor gamma
+route-xfer status JOB
+route-xfer status JOB --json
+route-xfer tui --executor gamma
 ```
 
 Some rsync versions or failures may not provide a total size; raw logs remain
@@ -86,7 +86,7 @@ runtime versions.
 Add `--verify` to hash copied files on both remotes after rsync exits:
 
 ```bash
-remote-xfer cp --verify source-work:run42 executor-work:run42
+route-xfer cp --verify source-work:run42 executor-work:run42
 ```
 
 The worker remains in `VERIFYING` until the source and destination manifests

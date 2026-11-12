@@ -4,8 +4,8 @@ import (
 	"context"
 	"os"
 	"path/filepath"
-	"remote-xfer/internal/model"
-	"remote-xfer/internal/process"
+	"route-xfer/internal/model"
+	"route-xfer/internal/process"
 	"testing"
 )
 
@@ -34,7 +34,7 @@ func TestShellQuote(t *testing.T) {
 	}
 }
 func TestSetupRejectsUnsafeExecutor(t *testing.T) {
-	err := (Service{Runner: &recordingRunner{}, Version: "0.1.0", Binary: "dist/remote-xfer"}).Setup(context.Background(), model.Node{SSH: "bad;host"}, nil)
+	err := (Service{Runner: &recordingRunner{}, Version: "0.1.0", Binary: "dist/route-xfer"}).Setup(context.Background(), model.Node{SSH: "bad;host"}, nil)
 	if err == nil {
 		t.Fatal("expected unsafe alias error")
 	}
@@ -42,7 +42,7 @@ func TestSetupRejectsUnsafeExecutor(t *testing.T) {
 
 func TestSetupValidatesInstalledRuntime(t *testing.T) {
 	runner := &recordingRunner{}
-	binary := filepath.Join(t.TempDir(), "remote-xfer")
+	binary := filepath.Join(t.TempDir(), "route-xfer")
 	if err := os.WriteFile(binary, []byte("test executable"), 0700); err != nil {
 		t.Fatal(err)
 	}

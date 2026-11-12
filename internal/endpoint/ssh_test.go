@@ -2,8 +2,8 @@ package endpoint
 
 import (
 	"context"
-	"remote-xfer/internal/model"
-	"remote-xfer/internal/process"
+	"route-xfer/internal/model"
+	"route-xfer/internal/process"
 	"testing"
 )
 

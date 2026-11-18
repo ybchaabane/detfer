@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"route-xfer/internal/agent"
+	"route-xfer/internal/config"
 	"route-xfer/internal/model"
 	"route-xfer/internal/process"
 	"route-xfer/internal/protocol"
@@ -25,6 +26,14 @@ func TestConfigPathUsesRouteName(t *testing.T) {
 	t.Setenv("ROUTE_XFER_CONFIG", override)
 	if got := configPath(); got != override {
 		t.Fatalf("config override = %q", got)
+	}
+}
+
+func TestConfiguredExecutorsIncludesLocalOnlyNodes(t *testing.T) {
+	c := config.Config{Nodes: map[string]model.Node{"source": {Name: "source"}, "local": {Name: "local", Executor: true}, "remote": {Name: "remote", Executor: true, ForwardAgent: true}}}
+	names := configuredExecutors(c)
+	if len(names) != 2 || names[0] != "local" || names[1] != "remote" {
+		t.Fatalf("executors = %v", names)
 	}
 }
 

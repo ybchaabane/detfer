@@ -71,7 +71,7 @@ while [ "$#" -gt 0 ]; do
 done
 source_path=${1#*:}
 if [ "$dry_run" -eq 1 ]; then
-  printf 'synthetic preview\n'
+  printf '>f+++++++++ payload\n'
 else
   case "$source_path" in
     */retry-payload)
@@ -141,7 +141,7 @@ fi
 		return job
 	}
 	preview := run("cp", "--dry-run", "src:payload", "dst:copied")
-	if !bytes.Contains(preview, []byte("synthetic preview")) {
+	if !bytes.Contains(preview, []byte("added")) {
 		t.Fatalf("unexpected preview: %s", preview)
 	}
 	if _, err := os.Stat(filepath.Join(destinationRoot, "copied")); !os.IsNotExist(err) {

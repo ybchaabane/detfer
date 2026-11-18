@@ -13,6 +13,7 @@ import (
 	"syscall"
 
 	"route-xfer/internal/engine/rsync"
+	"route-xfer/internal/preview"
 	"route-xfer/internal/process"
 	"route-xfer/internal/protocol"
 	"route-xfer/internal/retention"
@@ -22,11 +23,11 @@ import (
 )
 
 type Server struct {
-	Version       string
-	ProtocolMinor int
-	Runner        process.Runner
-	Store         *store.FileStore
-	Executor      string
+	Version     string
+	Runner      process.Runner
+	Store       *store.FileStore
+	Executor    string
+	PreviewRoot string
 }
 
 func (s Server) Serve(in io.Reader, out io.Writer) error {
@@ -48,18 +49,20 @@ func (s Server) Serve(in io.Reader, out io.Writer) error {
 }
 
 func (s Server) handle(request protocol.Request) protocol.Response {
-	response := protocol.Response{ProtocolMajor: protocol.Major, ProtocolMinor: s.ProtocolMinor, RequestID: request.RequestID}
+	response := protocol.Response{ProtocolMajor: protocol.Major, ProtocolMinor: protocol.Minor, RequestID: request.RequestID}
 	if request.ProtocolMajor != protocol.Major {
 		response.Error = fmt.Sprintf("protocol major mismatch: local=%d remote=%d", protocol.Major, request.ProtocolMajor)
 		return response
 	}
 	switch request.Method {
 	case "protocol.handshake":
-		return result(response, protocol.Handshake{Version: s.Version, ProtocolMajor: protocol.Major, ProtocolMinor: s.ProtocolMinor, Capabilities: []string{"protocol.handshake", "endpoint.probe", "transfer.preview", "transfer.local", "transfer.verify.sha256", "job.submit", "job.list", "job.get", "job.cancel", "job.retry", "job.gc", "job.prune", "log.read"}})
+		return result(response, protocol.Handshake{Version: s.Version, ProtocolMajor: protocol.Major, ProtocolMinor: protocol.Minor, Capabilities: []string{"protocol.handshake", "endpoint.probe", "transfer.preview", "transfer.preview.page", "transfer.local", "transfer.verify.sha256", "job.submit", "job.list", "job.get", "job.cancel", "job.retry", "job.gc", "job.prune", "log.read"}})
 	case "endpoint.probe":
 		return result(response, map[string]any{"ready": true})
 	case "transfer.preview":
 		return s.preview(response, request.Params)
+	case "transfer.preview.page":
+		return s.previewPage(response, request.Params)
 	case "job.submit":
 		return s.submit(response, request.Params)
 	case "job.list":
@@ -223,20 +226,48 @@ func (s Server) preview(response protocol.Response, raw any) protocol.Response {
 	if err != nil {
 		return errorResponse(response, fmt.Sprintf("check destination: %v", err))
 	}
-	runner := s.Runner
-	if runner == nil {
-		runner = process.OSRunner{}
-	}
 	command := rsync.RemotePullWithOptions(request.Spec.ManagedConfig, source, destination, rsync.Options{DryRun: true, Contents: request.Spec.Contents})
 	if request.Spec.Local {
 		command = rsync.LocalCopyWithOptions(source, destination, rsync.Options{DryRun: true, Contents: request.Spec.Contents})
 	}
-	processResult, runErr := runner.Run(context.Background(), command)
-	preview := protocol.TransferPreview{Source: source, Destination: destination, DestinationExists: exists, DestinationConflict: exists && !request.Spec.Overwrite, ExitCode: processResult.Code, Stdout: string(processResult.Stdout), Stderr: string(processResult.Stderr)}
-	if runErr == nil {
-		preview.ExitCode = 0
+	info, statErr := os.Stat(destination)
+	if statErr != nil && !os.IsNotExist(statErr) {
+		return errorResponse(response, statErr.Error())
 	}
-	return result(response, preview)
+	previewResult, err := s.previewService().Create(context.Background(), command, source, destination, exists, request.Spec.Overwrite, request.Spec.Contents, statErr == nil && info.IsDir())
+	if err != nil {
+		return errorResponse(response, err.Error())
+	}
+	previewResult.Executor = s.Executor
+	return result(response, previewResult)
+}
+
+func (s Server) previewService() preview.Service {
+	root := s.PreviewRoot
+	if root == "" && s.Store != nil {
+		root = filepath.Join(filepath.Dir(s.Store.Root), "previews")
+	}
+	if root == "" {
+		root = filepath.Join(os.TempDir(), fmt.Sprintf("route-xfer-preview-%d", os.Getuid()))
+	}
+	return preview.Service{Root: root, Runner: s.Runner}
+}
+
+func (s Server) previewPage(response protocol.Response, raw any) protocol.Response {
+	data, err := json.Marshal(raw)
+	if err != nil {
+		return errorResponse(response, err.Error())
+	}
+	var request protocol.PreviewPageRequest
+	if err := json.Unmarshal(data, &request); err != nil {
+		return errorResponse(response, err.Error())
+	}
+	_ = s.previewService().Cleanup()
+	page, err := s.previewService().Page(request)
+	if err != nil {
+		return errorResponse(response, err.Error())
+	}
+	return result(response, page)
 }
 
 func validateSpec(spec protocol.TransferSpec) error {
@@ -615,6 +646,9 @@ func (s Server) gc(response protocol.Response, raw any) protocol.Response {
 	if data, err := json.Marshal(raw); err == nil {
 		_ = json.Unmarshal(data, &options)
 	}
+	if !options.DryRun {
+		_ = s.previewService().Cleanup()
+	}
 	jobs, err := s.Store.List()
 	if err != nil {
 		return errorResponse(response, err.Error())
@@ -682,6 +716,9 @@ func (s Server) prune(response protocol.Response, raw any) protocol.Response {
 	}
 	if err := json.Unmarshal(data, &options); err != nil {
 		return errorResponse(response, err.Error())
+	}
+	if options.Apply {
+		_ = s.previewService().Cleanup()
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {

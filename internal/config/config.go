@@ -56,7 +56,17 @@ func Load(path string) (Config, error) {
 			case "public_key":
 				n.PublicKey = parsed.(string)
 			case "forward_agent":
-				n.ForwardAgent = parsed.(bool)
+				flag, ok := parsed.(bool)
+				if !ok {
+					return c, fmt.Errorf("%s:%d: forward_agent must be boolean", path, lineNo)
+				}
+				n.ForwardAgent = flag
+			case "executor":
+				flag, ok := parsed.(bool)
+				if !ok {
+					return c, fmt.Errorf("%s:%d: executor must be boolean", path, lineNo)
+				}
+				n.Executor = flag
 			default:
 				return c, fmt.Errorf("%s:%d: unknown node key %q", path, lineNo, key)
 			}

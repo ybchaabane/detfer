@@ -10,8 +10,9 @@ not pass through the controller. Arbitrary multi-hop routes are not supported.
 Requires Go 1.26, OpenSSH and rsync on the remote nodes, `flock` on the executor,
 and a local SSH agent loaded with the identities needed for both hops. Define
 nodes and filesystem locations in `~/.config/route-xfer/config.toml` using
-[the configuration guide](docs/configuration.md). The destination node must
-have `forward_agent = true`. `ROUTE_XFER_CONFIG` can point to another config file.
+[the configuration guide](docs/configuration.md). A cross-node executor needs
+`forward_agent = true`. Mark nodes for the combined jobs view with
+`executor = true`. `ROUTE_XFER_CONFIG` can point to another config file.
 
 Build a static binary so the remote install does not depend on the controller's
 glibc version:

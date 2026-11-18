@@ -8,7 +8,11 @@ import (
 	"route-xfer/internal/model"
 )
 
-const Major = 1
+const (
+	Major           = 1
+	Minor           = 1
+	PreviewPageSize = 200
+)
 
 type Request struct {
 	ProtocolMajor int    `json:"protocol_major"`
@@ -49,13 +53,43 @@ type TransferSpec struct {
 }
 
 type TransferPreview struct {
-	Source              string `json:"source"`
-	Destination         string `json:"destination"`
-	DestinationExists   bool   `json:"destination_exists"`
-	DestinationConflict bool   `json:"destination_conflict"`
-	ExitCode            int    `json:"exit_code"`
-	Stdout              string `json:"stdout,omitempty"`
-	Stderr              string `json:"stderr,omitempty"`
+	Executor            string          `json:"executor"`
+	Source              string          `json:"source"`
+	Destination         string          `json:"destination"`
+	DestinationExists   bool            `json:"destination_exists"`
+	DestinationConflict bool            `json:"destination_conflict"`
+	ExitCode            int             `json:"exit_code"`
+	Stderr              string          `json:"stderr,omitempty"`
+	PreviewID           string          `json:"preview_id,omitempty"`
+	ExpiresAt           string          `json:"expires_at,omitempty"`
+	Counts              PreviewCounts   `json:"counts"`
+	Changes             []PreviewChange `json:"changes"`
+	NextOffset          int             `json:"next_offset,omitempty"`
+	Complete            bool            `json:"complete"`
+}
+
+type PreviewCounts struct {
+	Added    int `json:"added"`
+	Updated  int `json:"updated"`
+	Metadata int `json:"metadata"`
+}
+
+type PreviewChange struct {
+	DestinationPath string `json:"destination_path"`
+	Action          string `json:"action"`
+	Itemize         string `json:"itemize"`
+	RawLine         string `json:"raw_line"`
+}
+
+type PreviewPageRequest struct {
+	PreviewID string `json:"preview_id"`
+	Offset    int    `json:"offset"`
+	Limit     int    `json:"limit"`
+}
+
+type PreviewPage struct {
+	Changes    []PreviewChange `json:"changes"`
+	NextOffset int             `json:"next_offset,omitempty"`
 }
 
 type TransferResult struct {

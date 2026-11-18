@@ -89,6 +89,16 @@ test paths. `gc EXECUTOR --dry-run` should report any stale records or
 verification sockets without changing them. This procedure does not simulate
 a machine crash, network failure, quota exhaustion, or permission denial.
 
+## Permission failure check
+
+Create a uniquely named source file and a uniquely named destination directory
+under disposable paths you own. Make only that destination directory
+non-writable, then submit a copy to a new child path. Check that the job reaches
+`FAILED`, retains any partial data, and leaves no running worker process group.
+Restore write permission on the exact test directory, retry, and verify the
+result with independent hashes. Remove only the uniquely named source and
+destination test paths. Do not alter permissions on an existing work directory.
+
 ## Same-node copy
 
 Configure two filesystem locations on one executor node. Install with

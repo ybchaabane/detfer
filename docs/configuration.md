@@ -6,6 +6,7 @@ The configuration is TOML with separate node and location definitions:
 [nodes.gamma]
 ssh = "transfer.gamma"
 forward_agent = true
+executor = true
 public_key = "~/.ssh/id_ed25519_gamma.pub"
 
 [nodes.alpha]
@@ -22,6 +23,10 @@ type = "filesystem"
 node = "alpha"
 root = "/work/example"
 ```
+
+Set `executor = true` on nodes that should appear in the combined `jobs` list
+and TUI. Source-only nodes leave it false. Any configured node can still be
+queried explicitly with `--executor NODE`.
 
 The destination node is the executor. For a cross-node route, it needs
 `forward_agent = true` so its worker can authenticate to the source. A

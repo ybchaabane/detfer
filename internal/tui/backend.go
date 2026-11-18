@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
 	"route-xfer/internal/agent"
+	"route-xfer/internal/jobview"
 	"route-xfer/internal/model"
 	"route-xfer/internal/protocol"
 	"route-xfer/internal/store"
@@ -18,6 +20,63 @@ type Backend interface {
 	Retry(context.Context, string) (store.Job, error)
 	Logs(context.Context, string) (string, error)
 }
+
+type MultiBackend struct {
+	Names []string
+	Open  func(context.Context, string) (Backend, error)
+}
+
+func (m MultiBackend) List(ctx context.Context) ([]store.Job, error) {
+	result := jobview.Collect(ctx, m.Names, func(callCtx context.Context, name string) ([]store.Job, error) {
+		backend, err := m.Open(callCtx, name)
+		if err != nil {
+			return nil, err
+		}
+		return backend.List(callCtx)
+	})
+	if len(result.Errors) == 0 {
+		return result.Jobs, nil
+	}
+	parts := make([]string, 0, len(result.Errors))
+	for _, failure := range result.Errors {
+		parts = append(parts, failure.Executor+": "+failure.Error)
+	}
+	return result.Jobs, fmt.Errorf("incomplete job list: %s", strings.Join(parts, "; "))
+}
+func (m MultiBackend) forJob(ctx context.Context, id string) (Backend, error) {
+	executor, _, ok := strings.Cut(id, ":")
+	if !ok {
+		return nil, fmt.Errorf("job ID lacks executor")
+	}
+	for _, name := range m.Names {
+		if name == executor {
+			return m.Open(ctx, name)
+		}
+	}
+	return nil, fmt.Errorf("executor %q is not selected", executor)
+}
+func (m MultiBackend) Cancel(ctx context.Context, id string) (store.Job, error) {
+	b, e := m.forJob(ctx, id)
+	if e != nil {
+		return store.Job{}, e
+	}
+	return b.Cancel(ctx, id)
+}
+func (m MultiBackend) Retry(ctx context.Context, id string) (store.Job, error) {
+	b, e := m.forJob(ctx, id)
+	if e != nil {
+		return store.Job{}, e
+	}
+	return b.Retry(ctx, id)
+}
+func (m MultiBackend) Logs(ctx context.Context, id string) (string, error) {
+	b, e := m.forJob(ctx, id)
+	if e != nil {
+		return "", e
+	}
+	return b.Logs(ctx, id)
+}
+
 type Submitter interface {
 	Submit(context.Context, string, string) (store.Job, error)
 }
@@ -30,11 +89,13 @@ func (f SubmitterFunc) Submit(ctx context.Context, source, destination string) (
 type Transferer interface {
 	Submit(context.Context, string, string, protocol.TransferSpec) (store.Job, error)
 	Preview(context.Context, string, string, protocol.TransferSpec) (protocol.TransferPreview, error)
+	Page(context.Context, string, string, int, int) (protocol.PreviewPage, error)
 }
 
 type TransfererFuncs struct {
 	SubmitFunc  func(context.Context, string, string, protocol.TransferSpec) (store.Job, error)
 	PreviewFunc func(context.Context, string, string, protocol.TransferSpec) (protocol.TransferPreview, error)
+	PageFunc    func(context.Context, string, string, int, int) (protocol.PreviewPage, error)
 }
 
 func (f TransfererFuncs) Submit(ctx context.Context, source, destination string, spec protocol.TransferSpec) (store.Job, error) {
@@ -49,6 +110,12 @@ func (f TransfererFuncs) Preview(ctx context.Context, source, destination string
 		return protocol.TransferPreview{}, fmt.Errorf("transfer preview is unavailable")
 	}
 	return f.PreviewFunc(ctx, source, destination, spec)
+}
+func (f TransfererFuncs) Page(ctx context.Context, executor, id string, offset, limit int) (protocol.PreviewPage, error) {
+	if f.PageFunc == nil {
+		return protocol.PreviewPage{}, fmt.Errorf("preview paging is unavailable")
+	}
+	return f.PageFunc(ctx, executor, id, offset, limit)
 }
 
 type RemoteBackend struct {

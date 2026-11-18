@@ -46,11 +46,14 @@ persistent job:
 route-xfer cp --dry-run alpha-work:run42 gamma-project:run42
 ```
 
-The preview reports the executor-resolved paths, destination existence, whether
-that blocks submission without `--overwrite`, rsync's itemized changes, and exit
-code. JSON output includes `destination_conflict`. An itemized line identifies
-a file or directory rsync would add or update. Environment-root variables such
-as `$PROJECT` and `$WORK` are expanded on the executor, where they are defined.
+The preview reports executor-resolved paths, destination conflicts, exit code,
+counts, and up to 200 proposed per-path additions, updates, or metadata changes.
+`cp --dry-run --all` retrieves every page. JSON includes `preview_id`,
+`expires_at`, `counts`, `changes`, `next_offset`, and `complete`. The executor
+keeps a private preview record for one hour; later preview, page, GC, or prune
+calls remove expired records. A failed dry run or unrecognized output is marked
+incomplete rather than presented as a full change list. Environment-root
+variables such as `$PROJECT` and `$WORK` are expanded on the executor.
 
 ## Progress
 
@@ -62,6 +65,12 @@ route-xfer status JOB
 route-xfer status JOB --json
 route-xfer tui --executor gamma
 ```
+
+Without `--executor`, `jobs` and the TUI query nodes marked `executor = true`
+in the local config. `jobs --json` returns an object with `jobs` and `errors`
+arrays. If one executor is unavailable, reachable jobs are still returned,
+the failed executor is identified, and the command exits nonzero. The TUI
+shows the same partial-list warning and routes actions to each job's executor.
 
 Some rsync versions or failures may not provide a total size; raw logs remain
 the authoritative diagnostic output in that case.

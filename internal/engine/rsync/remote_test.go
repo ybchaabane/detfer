@@ -20,7 +20,7 @@ func TestRemotePullKeepsPathsOutOfSSHOption(t *testing.T) {
 
 func TestRemotePullOptions(t *testing.T) {
 	c := RemotePullWithOptions("/home/u/config", "alpha:/data", "/project", Options{DryRun: true, Contents: true, Progress: true})
-	want := []string{"--archive", "--partial", "--protect-args", "--dry-run", "--itemize-changes", "--info=progress2", "-e", "ssh -F /home/u/config", "--", "alpha:/data/", "/project"}
+	want := []string{"--archive", "--partial", "--protect-args", "--dry-run", "--out-format=%i %n", "--info=progress2", "-e", "ssh -F /home/u/config", "--", "alpha:/data/", "/project"}
 	if len(c.Args) != len(want) {
 		t.Fatalf("args = %#v, want %#v", c.Args, want)
 	}
@@ -33,7 +33,7 @@ func TestRemotePullOptions(t *testing.T) {
 
 func TestLocalCopyDoesNotUseSSH(t *testing.T) {
 	c := LocalCopyWithOptions("/data/source", "/data/destination", Options{DryRun: true, Contents: true})
-	want := []string{"--archive", "--partial", "--protect-args", "--dry-run", "--itemize-changes", "--", "/data/source/", "/data/destination"}
+	want := []string{"--archive", "--partial", "--protect-args", "--dry-run", "--out-format=%i %n", "--", "/data/source/", "/data/destination"}
 	if len(c.Args) != len(want) {
 		t.Fatalf("args = %#v, want %#v", c.Args, want)
 	}

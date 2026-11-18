@@ -20,6 +20,7 @@ const (
 	logsView    view = "logs"
 	formView    view = "form"
 	previewView view = "preview"
+	confirmView view = "confirm"
 )
 
 type Model struct {
@@ -32,11 +33,16 @@ type Model struct {
 	selected int
 	filter   string
 
-	logs    string
-	preview protocol.TransferPreview
-	view    view
-	loading bool
-	err     error
+	logs          string
+	preview       protocol.TransferPreview
+	previewOffset int
+	scroll        int
+	height        int
+	confirmAction string
+	confirmJobID  string
+	view          view
+	loading       bool
+	err           error
 
 	source, destination string
 	options             protocol.TransferSpec
@@ -70,6 +76,9 @@ func (a submitterAdapter) Submit(ctx context.Context, source, destination string
 func (a submitterAdapter) Preview(context.Context, string, string, protocol.TransferSpec) (protocol.TransferPreview, error) {
 	return protocol.TransferPreview{}, fmt.Errorf("transfer preview is unavailable")
 }
+func (a submitterAdapter) Page(context.Context, string, string, int, int) (protocol.PreviewPage, error) {
+	return protocol.PreviewPage{}, fmt.Errorf("preview paging is unavailable")
+}
 
 type jobsMsg struct {
 	jobs []store.Job
@@ -91,6 +100,11 @@ type previewMsg struct {
 	preview protocol.TransferPreview
 	err     error
 }
+type previewPageMsg struct {
+	page   protocol.PreviewPage
+	offset int
+	err    error
+}
 type tickMsg struct{}
 
 func (m Model) Init() tea.Cmd { return tea.Batch(m.refresh, tick()) }
@@ -101,15 +115,20 @@ func tick() tea.Cmd {
 
 func (m Model) refresh() tea.Msg {
 	jobs, err := m.backend.List(context.Background())
-	sort.Slice(jobs, func(i, j int) bool { return jobs[i].CreatedAt.After(jobs[j].CreatedAt) })
+	sort.Slice(jobs, func(i, j int) bool {
+		if jobs[i].CreatedAt.Equal(jobs[j].CreatedAt) {
+			return jobs[i].ID < jobs[j].ID
+		}
+		return jobs[i].CreatedAt.After(jobs[j].CreatedAt)
+	})
 	return jobsMsg{jobs: jobs, err: err}
 }
+func (m Model) loadPreviewPage(offset int) tea.Msg {
+	page, err := m.transfer.Page(context.Background(), m.preview.Executor, m.preview.PreviewID, offset, protocol.PreviewPageSize)
+	return previewPageMsg{page: page, offset: offset, err: err}
+}
 
-func (m Model) action(method string) tea.Cmd {
-	if len(m.jobs) == 0 {
-		return nil
-	}
-	id := m.jobs[m.selected].ID
+func (m Model) action(method, id string) tea.Cmd {
 	return func() tea.Msg {
 		var job store.Job
 		var err error
@@ -150,10 +169,61 @@ func (m Model) submit() tea.Cmd {
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
+	case tea.WindowSizeMsg:
+		m.height = msg.Height
 	case tea.KeyMsg:
+		if m.view == confirmView {
+			switch msg.String() {
+			case "y", "Y":
+				action := m.confirmAction
+				m.view = jobsView
+				m.loading = true
+				return m, m.action(action, m.confirmJobID)
+			case "n", "N", "esc", "q":
+				m.view = jobsView
+			}
+			return m, nil
+		}
+		if m.view == logsView || m.view == previewView {
+			if m.loading && (msg.String() == "pgdown" || msg.String() == "pagedown" || msg.String() == "pgup" || msg.String() == "pageup") {
+				return m, nil
+			}
+			switch msg.String() {
+			case "up", "k":
+				if m.scroll > 0 {
+					m.scroll--
+				}
+				return m, nil
+			case "down", "j":
+				m.scroll++
+				return m, nil
+			case "pgdown", "pagedown":
+				if m.view == previewView && m.preview.NextOffset > 0 {
+					m.loading = true
+					return m, func() tea.Msg { return m.loadPreviewPage(m.preview.NextOffset) }
+				}
+				m.scroll += m.visibleLines()
+				return m, nil
+			case "pgup", "pageup":
+				if m.view == previewView && m.previewOffset > 0 {
+					m.loading = true
+					offset := m.previewOffset - protocol.PreviewPageSize
+					if offset < 0 {
+						offset = 0
+					}
+					return m, func() tea.Msg { return m.loadPreviewPage(offset) }
+				}
+				m.scroll -= m.visibleLines()
+				if m.scroll < 0 {
+					m.scroll = 0
+				}
+				return m, nil
+			}
+		}
 		if m.view == logsView || m.view == detailView || m.view == previewView {
 			if msg.String() == "esc" || msg.String() == "q" {
 				m.view = jobsView
+				m.scroll = 0
 			}
 			return m, nil
 		}
@@ -182,14 +252,21 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		case "l":
 			m.view = logsView
+			m.scroll = 0
 			m.loading = true
 			return m, m.loadLogs()
 		case "c":
-			m.loading = true
-			return m, m.action("cancel")
+			if len(m.jobs) > 0 {
+				m.confirmAction = "cancel"
+				m.confirmJobID = m.jobs[m.selected].ID
+				m.view = confirmView
+			}
 		case "R":
-			m.loading = true
-			return m, m.action("retry")
+			if len(m.jobs) > 0 {
+				m.confirmAction = "retry"
+				m.confirmJobID = m.jobs[m.selected].ID
+				m.view = confirmView
+			}
 		case "n":
 			if m.transfer != nil {
 				m.view = formView
@@ -201,8 +278,18 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 	case jobsMsg:
+		selectedID := ""
+		if len(m.jobs) > 0 && m.selected < len(m.jobs) {
+			selectedID = m.jobs[m.selected].ID
+		}
 		m.allJobs = msg.jobs
 		m.applyFilter()
+		for i, job := range m.jobs {
+			if job.ID == selectedID {
+				m.selected = i
+				break
+			}
+		}
 		m.err = msg.err
 		m.loading = false
 	case actionMsg:
@@ -218,6 +305,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case logsMsg:
 		m.logs = msg.text
+		m.scroll = 0
 		m.err = msg.err
 		m.loading = false
 	case submitMsg:
@@ -233,15 +321,48 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.err = msg.err
 		if msg.err == nil {
 			m.preview = msg.preview
+			m.previewOffset = 0
+			m.scroll = 0
 			m.view = previewView
 		}
+	case previewPageMsg:
+		m.loading = false
+		m.err = msg.err
+		if msg.err == nil {
+			m.preview.Changes = msg.page.Changes
+			m.preview.NextOffset = msg.page.NextOffset
+			m.previewOffset = msg.offset
+			m.scroll = 0
+		}
 	case tickMsg:
-		if m.view == jobsView || m.view == detailView {
+		if (m.view == jobsView || m.view == detailView) && !m.loading {
+			m.loading = true
 			return m, tea.Batch(m.refresh, tick())
 		}
 		return m, tick()
 	}
 	return m, nil
+}
+func (m Model) visibleLines() int {
+	if m.height > 10 {
+		return m.height - 10
+	}
+	return 20
+}
+func (m Model) visible(text string) string {
+	lines := strings.Split(text, "\n")
+	start := m.scroll
+	if start > len(lines)-1 {
+		start = len(lines) - 1
+	}
+	if start < 0 {
+		start = 0
+	}
+	end := start + m.visibleLines()
+	if end > len(lines) {
+		end = len(lines)
+	}
+	return strings.Join(lines[start:end], "\n")
 }
 
 func (m *Model) nextFilter() {
@@ -360,25 +481,44 @@ func (m Model) View() string {
 	}
 	if m.view == previewView {
 		b.WriteString("Transfer preview\n\n")
-		b.WriteString(fmt.Sprintf("Source:      %s\nDestination: %s\nExists:      %t\nExit code:   %d\n\n", m.preview.Source, m.preview.Destination, m.preview.DestinationExists, m.preview.ExitCode))
-		b.WriteString(m.preview.Stdout)
+		b.WriteString(fmt.Sprintf("Source:      %s\nDestination: %s\nExists:      %t\nExit code:   %d\nChanges:     %d added, %d updated, %d metadata\n", m.preview.Source, m.preview.Destination, m.preview.DestinationExists, m.preview.ExitCode, m.preview.Counts.Added, m.preview.Counts.Updated, m.preview.Counts.Metadata))
+		if m.preview.DestinationConflict {
+			b.WriteString("Conflict:    destination exists; enable overwrite to submit\n")
+		}
+		var lines strings.Builder
+		for _, change := range m.preview.Changes {
+			lines.WriteString(fmt.Sprintf("%-9s %q (%s)\n", change.Action, change.DestinationPath, change.Itemize))
+		}
+		b.WriteString("\n" + m.visible(lines.String()))
+		if m.preview.NextOffset > 0 {
+			b.WriteString("\nMore changes: PageDown\n")
+		}
+		if m.previewOffset > 0 {
+			b.WriteString("Previous changes: PageUp\n")
+		}
 		if m.preview.Stderr != "" {
 			b.WriteString("\n[stderr]\n" + m.preview.Stderr)
 		}
-		b.WriteString("\nesc/q: back\n")
+		if m.err != nil {
+			b.WriteString("\nerror: " + m.err.Error() + "\n")
+		}
+		b.WriteString("\n↑/↓: scroll  PageUp/PageDown: pages  esc/q: back\n")
 		return b.String()
 	}
 	if m.view == logsView {
 		b.WriteString("Job logs\n\n")
-		b.WriteString(m.logs)
+		b.WriteString(m.visible(m.logs))
 		if m.logs == "" {
 			b.WriteString("(no logs)\n")
 		}
-		b.WriteString("\n\nesc/q: back\n")
+		b.WriteString("\n\n↑/↓, PageUp/PageDown: scroll  esc/q: back\n")
 		if m.err != nil {
 			b.WriteString("\nerror: " + m.err.Error() + "\n")
 		}
 		return b.String()
+	}
+	if m.view == confirmView {
+		return fmt.Sprintf("%s %s? (y/N)\n", strings.ToUpper(m.confirmAction), m.confirmJobID)
 	}
 	if m.view == detailView && len(m.jobs) > 0 {
 		job := m.jobs[m.selected]
@@ -411,7 +551,7 @@ func (m Model) View() string {
 			if job.Progress != nil {
 				progress = fmt.Sprintf(" %.1f%%", job.Progress.Percent)
 			}
-			b.WriteString(fmt.Sprintf("%s %-28s %-16s%s %s → %s\n", cursor, job.ID, job.State, progress, job.Route.Source.Location, job.Route.Destination.Location))
+			b.WriteString(fmt.Sprintf("%s %-28s %-16s %-12s%s %s → %s\n", cursor, job.ID, job.State, job.Executor, progress, job.Route.Source.Location, job.Route.Destination.Location))
 		}
 	}
 	if m.err != nil {

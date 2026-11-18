@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -21,6 +22,7 @@ import (
 	"route-xfer/internal/bootstrap/sshconfig"
 	"route-xfer/internal/config"
 	"route-xfer/internal/endpoint"
+	"route-xfer/internal/jobview"
 	"route-xfer/internal/model"
 	"route-xfer/internal/pathenv"
 	"route-xfer/internal/planner"
@@ -31,7 +33,7 @@ import (
 	"route-xfer/internal/worker"
 )
 
-const version = "0.1.0-dev"
+var version = "0.1.0-dev"
 
 func main() {
 	if len(os.Args) < 2 {
@@ -71,7 +73,7 @@ func main() {
 	switch os.Args[1] {
 	case "version":
 		if len(os.Args) > 2 && os.Args[2] == "--json" {
-			emit(map[string]any{"version": version, "protocol_major": protocol.Major, "protocol_minor": 0})
+			emit(map[string]any{"version": version, "protocol_major": protocol.Major, "protocol_minor": protocol.Minor})
 			return
 		}
 		fmt.Println(version)
@@ -110,7 +112,7 @@ func main() {
 	}
 }
 func usage() {
-	fmt.Println("usage: route-xfer {version|endpoints|plan|setup|doctor|cp|jobs|gc|prune|status|logs|follow|cancel|retry}")
+	fmt.Println("usage: route-xfer {version|endpoints|plan|setup|doctor|cp|jobs|tui|gc|prune|status|logs|follow|cancel|retry}")
 }
 func configPath() string {
 	if p := os.Getenv("ROUTE_XFER_CONFIG"); p != "" {
@@ -349,6 +351,7 @@ func runCopy(args []string) {
 	jsonOut := fs.Bool("json", false, "emit JSON")
 	foreground := fs.Bool("foreground", false, "wait for completion")
 	dryRun := fs.Bool("dry-run", false, "preview the transfer without creating a job")
+	allChanges := fs.Bool("all", false, "show every preview change")
 	overwrite := fs.Bool("overwrite", false, "allow an existing destination")
 	contents := fs.Bool("contents", false, "copy directory contents instead of the directory itself")
 	verifyCopy := fs.Bool("verify", false, "compare SHA-256 manifests after copying")
@@ -358,10 +361,28 @@ func runCopy(args []string) {
 	}
 	c := loadConfig()
 	options := protocol.TransferSpec{DryRun: *dryRun, Overwrite: *overwrite, Contents: *contents, Verify: *verifyCopy}
+	if *allChanges && !*dryRun {
+		fatal(errors.New("--all requires --dry-run"))
+	}
 	if *dryRun {
 		preview, err := previewTransfer(context.Background(), c, fs.Arg(0), fs.Arg(1), options)
 		if err != nil {
 			fatal(err)
+		}
+		if *allChanges {
+			client, node, err := newJobClient(c, preview.Executor)
+			if err != nil {
+				fatal(err)
+			}
+			for offset := preview.NextOffset; offset > 0; {
+				page, err := previewPageClient(context.Background(), client, node, preview.PreviewID, offset, protocol.PreviewPageSize)
+				if err != nil {
+					fatal(err)
+				}
+				preview.Changes = append(preview.Changes, page.Changes...)
+				offset = page.NextOffset
+			}
+			preview.NextOffset = 0
 		}
 		if *jsonOut {
 			emit(preview)
@@ -437,7 +458,27 @@ func previewTransfer(ctx context.Context, c config.Config, source, destination s
 	if err := json.Unmarshal(response.Result, &preview); err != nil {
 		return protocol.TransferPreview{}, fmt.Errorf("decode transfer preview: %w", err)
 	}
+	preview.Executor = route.Executor
 	return preview, nil
+}
+
+func previewPage(ctx context.Context, c config.Config, executor, id string, offset, limit int) (protocol.PreviewPage, error) {
+	client, node, err := newJobClient(c, executor)
+	if err != nil {
+		return protocol.PreviewPage{}, err
+	}
+	return previewPageClient(ctx, client, node, id, offset, limit)
+}
+func previewPageClient(ctx context.Context, client agent.Client, node model.Node, id string, offset, limit int) (protocol.PreviewPage, error) {
+	response, err := client.Call(ctx, node, protocol.Request{RequestID: fmt.Sprintf("%d", time.Now().UnixNano()), Method: "transfer.preview.page", Params: protocol.PreviewPageRequest{PreviewID: id, Offset: offset, Limit: limit}})
+	if err != nil {
+		return protocol.PreviewPage{}, err
+	}
+	var page protocol.PreviewPage
+	if err := json.Unmarshal(response.Result, &page); err != nil {
+		return protocol.PreviewPage{}, err
+	}
+	return page, nil
 }
 
 func buildTransfer(ctx context.Context, c config.Config, source, destination string, options protocol.TransferSpec) (agent.Client, model.Node, model.Route, protocol.TransferSpec, error) {
@@ -480,6 +521,9 @@ func buildTransfer(ctx context.Context, c config.Config, source, destination str
 	if options.Local {
 		required = append(required, "transfer.local")
 	}
+	if options.DryRun {
+		required = append(required, "transfer.preview.page")
+	}
 	if options.Verify && !options.DryRun {
 		required = append(required, "transfer.verify.sha256")
 	}
@@ -520,15 +564,22 @@ func requireCapabilities(ctx context.Context, client agent.Client, executor mode
 }
 
 func printPreview(preview protocol.TransferPreview) {
-	fmt.Printf("Source:      %s\nDestination: %s\nExists:      %t\nExit code:   %d\n", preview.Source, preview.Destination, preview.DestinationExists, preview.ExitCode)
+	fmt.Printf("Source:      %s\nDestination: %s\nExists:      %t\nExit code:   %d\nChanges:     %d added, %d updated, %d metadata\n", preview.Source, preview.Destination, preview.DestinationExists, preview.ExitCode, preview.Counts.Added, preview.Counts.Updated, preview.Counts.Metadata)
 	if preview.DestinationConflict {
 		fmt.Println("Conflict:    destination exists; use --overwrite to allow submission")
 	}
-	if preview.Stdout != "" {
-		fmt.Printf("\n%s", preview.Stdout)
-	}
+	printPreviewPage(protocol.PreviewPage{Changes: preview.Changes, NextOffset: preview.NextOffset})
 	if preview.Stderr != "" {
 		fmt.Fprintf(os.Stderr, "\n%s", preview.Stderr)
+	}
+}
+
+func printPreviewPage(page protocol.PreviewPage) {
+	for _, change := range page.Changes {
+		fmt.Printf("%-9s %q (%s)\n", change.Action, change.DestinationPath, change.Itemize)
+	}
+	if page.NextOffset > 0 {
+		fmt.Printf("More changes available at offset %d; use --all to show them.\n", page.NextOffset)
 	}
 }
 
@@ -540,36 +591,41 @@ func runJobs(args []string) {
 	c := loadConfig()
 	names := []string{}
 	if *executorArg != "" {
+		if _, ok := c.Nodes[*executorArg]; !ok {
+			fatal(fmt.Errorf("unknown executor node %q", *executorArg))
+		}
 		names = []string{*executorArg}
 	} else {
-		for name, node := range c.Nodes {
-			if node.ForwardAgent {
-				names = append(names, name)
-			}
-		}
-		sort.Strings(names)
+		names = configuredExecutors(c)
 	}
 	if len(names) == 0 {
 		fatal(errors.New("no executor nodes configured"))
 	}
-	all := []store.Job{}
-	for _, name := range names {
-		jobs, err := remoteJobs(c, name)
-		if err != nil {
-			if !*jsonOut {
-				fmt.Fprintf(os.Stderr, "%s: %v\n", name, err)
-			}
-			continue
-		}
-		all = append(all, jobs...)
-	}
+	result := jobview.Collect(context.Background(), names, func(ctx context.Context, name string) ([]store.Job, error) { return remoteJobs(ctx, c, name) })
 	if *jsonOut {
-		emit(all)
-		return
+		emit(result)
+	} else {
+		for _, job := range result.Jobs {
+			fmt.Printf("%-28s %-16s %-16s %s → %s\n", job.ID, job.State, job.Executor, job.Route.Source.Location, job.Route.Destination.Location)
+		}
+		for _, failure := range result.Errors {
+			fmt.Fprintf(os.Stderr, "%s: %s\n", failure.Executor, failure.Error)
+		}
 	}
-	for _, job := range all {
-		fmt.Printf("%-28s %-16s %s → %s\n", job.ID, job.State, job.Route.Source.Location, job.Route.Destination.Location)
+	if len(result.Errors) > 0 {
+		os.Exit(1)
 	}
+}
+
+func configuredExecutors(c config.Config) []string {
+	names := []string{}
+	for name, node := range c.Nodes {
+		if node.Executor {
+			names = append(names, name)
+		}
+	}
+	sort.Strings(names)
+	return names
 }
 
 func runGC(args []string) {
@@ -661,25 +717,35 @@ func runTUI(args []string) {
 	executorArg := fs.String("executor", "", "executor node")
 	_ = fs.Parse(flagsFirst(args, "--executor"))
 	c := loadConfig()
-	name := *executorArg
-	if name == "" {
-		names := []string{}
-		for n, node := range c.Nodes {
-			if node.ForwardAgent {
-				names = append(names, n)
-			}
+	names := configuredExecutors(c)
+	if *executorArg != "" {
+		if _, ok := c.Nodes[*executorArg]; !ok {
+			fatal(fmt.Errorf("unknown executor node %q", *executorArg))
 		}
-		sort.Strings(names)
-		if len(names) == 0 {
-			fatal(errors.New("no executor nodes configured"))
+		names = []string{*executorArg}
+	}
+	if len(names) == 0 {
+		fatal(errors.New("no executor nodes configured"))
+	}
+	var cacheMu sync.Mutex
+	clientCache := map[string]tui.Backend{}
+	backend := tui.MultiBackend{Names: names, Open: func(ctx context.Context, name string) (tui.Backend, error) {
+		cacheMu.Lock()
+		if cached, ok := clientCache[name]; ok {
+			cacheMu.Unlock()
+			return cached, nil
 		}
-		name = names[0]
-	}
-	client, node, err := newJobClient(c, name)
-	if err != nil {
-		fatal(err)
-	}
-	backend := tui.RemoteBackend{Client: client, Node: node}
+		cacheMu.Unlock()
+		client, node, err := newJobClientContext(ctx, c, name)
+		if err != nil {
+			return nil, err
+		}
+		opened := tui.RemoteBackend{Client: client, Node: node}
+		cacheMu.Lock()
+		clientCache[name] = opened
+		cacheMu.Unlock()
+		return opened, nil
+	}}
 	locations := make([]string, 0, len(c.Locations))
 	for location := range c.Locations {
 		locations = append(locations, location)
@@ -691,6 +757,9 @@ func runTUI(args []string) {
 		},
 		PreviewFunc: func(ctx context.Context, source, destination string, options protocol.TransferSpec) (protocol.TransferPreview, error) {
 			return previewTransfer(ctx, c, source, destination, options)
+		},
+		PageFunc: func(ctx context.Context, executor, id string, offset, limit int) (protocol.PreviewPage, error) {
+			return previewPage(ctx, c, executor, id, offset, limit)
 		},
 	}
 	if _, err := tea.NewProgram(tui.NewWithTransferer(backend, transferer, locations)).Run(); err != nil {
@@ -802,12 +871,12 @@ func runJobAction(args []string, method string) {
 	printJob(job)
 }
 
-func remoteJobs(c config.Config, name string) ([]store.Job, error) {
-	client, node, err := newJobClient(c, name)
+func remoteJobs(ctx context.Context, c config.Config, name string) ([]store.Job, error) {
+	client, node, err := newJobClientContext(ctx, c, name)
 	if err != nil {
 		return nil, err
 	}
-	response, err := client.Call(context.Background(), node, protocol.Request{RequestID: fmt.Sprintf("%d", time.Now().UnixNano()), Method: "job.list", Params: map[string]any{}})
+	response, err := client.Call(ctx, node, protocol.Request{RequestID: fmt.Sprintf("%d", time.Now().UnixNano()), Method: "job.list", Params: map[string]any{}})
 	if err != nil {
 		return nil, err
 	}
@@ -816,11 +885,14 @@ func remoteJobs(c config.Config, name string) ([]store.Job, error) {
 	return jobs, err
 }
 func newJobClient(c config.Config, name string) (agent.Client, model.Node, error) {
+	return newJobClientContext(context.Background(), c, name)
+}
+func newJobClientContext(ctx context.Context, c config.Config, name string) (agent.Client, model.Node, error) {
 	node, ok := c.Nodes[name]
 	if !ok {
 		return agent.Client{}, model.Node{}, fmt.Errorf("unknown executor node %q", name)
 	}
-	home, err := remoteHome(context.Background(), node)
+	home, err := remoteHome(ctx, node)
 	if err != nil {
 		return agent.Client{}, node, err
 	}

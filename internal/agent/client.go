@@ -11,9 +11,8 @@ import (
 )
 
 type Client struct {
-	Runner        process.Runner
-	AgentPath     string
-	ProtocolMinor int
+	Runner    process.Runner
+	AgentPath string
 }
 
 func (c Client) Call(ctx context.Context, node model.Node, request protocol.Request) (protocol.Response, error) {
@@ -23,7 +22,7 @@ func (c Client) Call(ctx context.Context, node model.Node, request protocol.Requ
 	if request.ProtocolMajor == 0 {
 		request.ProtocolMajor = protocol.Major
 	}
-	request.ProtocolMinor = c.ProtocolMinor
+	request.ProtocolMinor = protocol.Minor
 	data, err := json.Marshal(request)
 	if err != nil {
 		return protocol.Response{}, err

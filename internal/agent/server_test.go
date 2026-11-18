@@ -254,8 +254,8 @@ func TestPruneRequiresExplicitApply(t *testing.T) {
 
 func TestPreviewRunsDryRunOnExecutor(t *testing.T) {
 	destination := t.TempDir() + "/new"
-	runner := &recordingRunner{result: process.Result{Stdout: []byte("dry-run output\n")}}
-	server := Server{Runner: runner}
+	runner := &recordingRunner{result: process.Result{Stdout: []byte(">f+++++++++ data\n")}}
+	server := Server{Runner: runner, PreviewRoot: t.TempDir()}
 	response := server.handle(protocol.Request{ProtocolMajor: 1, Method: "transfer.preview", Params: protocol.TransferPreviewRequest{Spec: protocol.TransferSpec{
 		Engine: "rsync", Source: "alpha:/data", Destination: destination, ManagedConfig: "/home/u/config",
 		Contents: true,
@@ -267,8 +267,16 @@ func TestPreviewRunsDryRunOnExecutor(t *testing.T) {
 	if err := json.Unmarshal(response.Result, &preview); err != nil {
 		t.Fatal(err)
 	}
-	if preview.ExitCode != 0 || preview.Stdout != "dry-run output\n" || preview.DestinationExists || preview.DestinationConflict {
+	if preview.ExitCode != 0 || !preview.Complete || preview.Counts.Added != 1 || len(preview.Changes) != 1 || preview.DestinationExists || preview.DestinationConflict {
 		t.Fatalf("unexpected preview: %+v", preview)
+	}
+	pageResponse := server.handle(protocol.Request{ProtocolMajor: 1, Method: "transfer.preview.page", Params: protocol.PreviewPageRequest{PreviewID: preview.PreviewID, Offset: 0, Limit: 1}})
+	if pageResponse.Error != "" {
+		t.Fatal(pageResponse.Error)
+	}
+	var page protocol.PreviewPage
+	if err := json.Unmarshal(pageResponse.Result, &page); err != nil || len(page.Changes) != 1 {
+		t.Fatalf("page=%+v, err=%v", page, err)
 	}
 	joined := strings.Join(runner.command.Args, " ")
 	if !strings.Contains(joined, "--dry-run") || !strings.Contains(joined, "alpha:/data/") {
@@ -279,7 +287,7 @@ func TestPreviewRunsDryRunOnExecutor(t *testing.T) {
 func TestPreviewReportsExistingDestinationConflict(t *testing.T) {
 	destination := t.TempDir()
 	for _, overwrite := range []bool{false, true} {
-		response := (Server{Runner: &recordingRunner{}}).handle(protocol.Request{ProtocolMajor: 1, Method: "transfer.preview", Params: protocol.TransferPreviewRequest{Spec: protocol.TransferSpec{
+		response := (Server{Runner: &recordingRunner{}, PreviewRoot: t.TempDir()}).handle(protocol.Request{ProtocolMajor: 1, Method: "transfer.preview", Params: protocol.TransferPreviewRequest{Spec: protocol.TransferSpec{
 			Engine: "rsync", Source: "alpha:/data", Destination: destination, ManagedConfig: "/home/u/config", Overwrite: overwrite,
 		}}})
 		if response.Error != "" {
@@ -303,7 +311,7 @@ func TestLocalPreviewUsesExecutorFilesystem(t *testing.T) {
 		t.Fatal(err)
 	}
 	runner := &recordingRunner{}
-	response := (Server{Runner: runner}).handle(protocol.Request{ProtocolMajor: 1, Method: "transfer.preview", Params: protocol.TransferPreviewRequest{Spec: protocol.TransferSpec{
+	response := (Server{Runner: runner, PreviewRoot: t.TempDir()}).handle(protocol.Request{ProtocolMajor: 1, Method: "transfer.preview", Params: protocol.TransferPreviewRequest{Spec: protocol.TransferSpec{
 		Engine: "rsync", Local: true, Source: source, Destination: destination,
 	}}})
 	if response.Error != "" {

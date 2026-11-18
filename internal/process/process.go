@@ -3,18 +3,21 @@ package process
 import (
 	"bytes"
 	"context"
+	"io"
 	"os"
 	"os/exec"
 )
 
 type Command struct {
-	Program    string
-	Args       []string
-	Env        []string
-	Dir        string
-	Stdin      []byte
-	StdoutFile *os.File
-	StderrFile *os.File
+	Program      string
+	Args         []string
+	Env          []string
+	Dir          string
+	Stdin        []byte
+	StdoutFile   *os.File
+	StderrFile   *os.File
+	StdoutWriter io.Writer
+	StderrWriter io.Writer
 }
 
 func (c Command) Exec(ctx context.Context) *exec.Cmd {
@@ -41,6 +44,16 @@ type OSRunner struct{}
 
 func (OSRunner) Run(ctx context.Context, command Command) (Result, error) {
 	cmd := command.Exec(ctx)
+	if command.StdoutWriter != nil || command.StderrWriter != nil {
+		cmd.Stdout = command.StdoutWriter
+		cmd.Stderr = command.StderrWriter
+		err := cmd.Run()
+		result := Result{}
+		if exitErr, ok := err.(*exec.ExitError); ok {
+			result.Code = exitErr.ExitCode()
+		}
+		return result, err
+	}
 	if command.StdoutFile != nil || command.StderrFile != nil {
 		cmd.Stdout = command.StdoutFile
 		cmd.Stderr = command.StderrFile

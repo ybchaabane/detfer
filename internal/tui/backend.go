@@ -77,15 +77,6 @@ func (m MultiBackend) Logs(ctx context.Context, id string) (string, error) {
 	return b.Logs(ctx, id)
 }
 
-type Submitter interface {
-	Submit(context.Context, string, string) (store.Job, error)
-}
-type SubmitterFunc func(context.Context, string, string) (store.Job, error)
-
-func (f SubmitterFunc) Submit(ctx context.Context, source, destination string) (store.Job, error) {
-	return f(ctx, source, destination)
-}
-
 type Transferer interface {
 	Submit(context.Context, string, string, protocol.TransferSpec) (store.Job, error)
 	Preview(context.Context, string, string, protocol.TransferSpec) (protocol.TransferPreview, error)

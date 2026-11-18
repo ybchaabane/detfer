@@ -75,6 +75,29 @@ shows the same partial-list warning and routes actions to each job's executor.
 Some rsync versions or failures may not provide a total size; raw logs remain
 the authoritative diagnostic output in that case.
 
+## Terminal interface
+
+Run `route-xfer tui` to see jobs from configured executor nodes, or
+`route-xfer tui --executor NODE` to inspect one. Use arrow keys or PageUp and
+PageDown to select a job; Enter shows details and `l` shows logs. Press `f` to
+cycle the all, active, failed, and completed filters. `c` cancels and `R`
+retries the selected job after an explicit confirmation. Press `q` to leave.
+
+Press `n` to start a transfer. Enter `LOCATION:path` for the source and
+destination, use Tab to move between fields, and Space to toggle overwrite,
+contents, or SHA-256 verification. Space remains ordinary text in a path field.
+Enter on the last field runs a dry-run
+preview. A successful, complete preview without a destination conflict can be
+submitted with `s`, followed by `y` at the confirmation. Use PageUp and
+PageDown to inspect every page of changes, `p` to refresh the preview, and
+`e` or Escape to edit the transfer. Failed, incomplete, conflicting, or
+expired previews cannot be submitted. The preview is advisory; submission
+checks the destination again in case it changed.
+
+When an executor is unavailable, the jobs view shows reachable jobs and an
+error naming the unavailable executor. It does not present old jobs from that
+executor as current state.
+
 `COMPLETED` records a successful rsync exit. A detached job can be queried
 through a new controller connection with `status JOB`, and its output is
 available with `logs JOB`.

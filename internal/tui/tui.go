@@ -6,6 +6,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"route-xfer/internal/protocol"
@@ -28,16 +30,19 @@ type Model struct {
 	transfer  Transferer
 	locations []string
 
-	allJobs  []store.Job
-	jobs     []store.Job
-	selected int
-	filter   string
+	allJobs     []store.Job
+	jobs        []store.Job
+	selected    int
+	listOffset  int
+	selectJobID string
+	filter      string
 
 	logs          string
 	preview       protocol.TransferPreview
 	previewOffset int
 	scroll        int
 	height        int
+	width         int
 	confirmAction string
 	confirmJobID  string
 	view          view
@@ -53,31 +58,12 @@ func New(backend Backend) Model {
 	return Model{backend: backend, view: jobsView, loading: true, filter: "all"}
 }
 
-func NewWithSubmitter(backend Backend, submitter Submitter) Model {
-	m := New(backend)
-	m.transfer = submitterAdapter{submitter: submitter}
-	return m
-}
-
 func NewWithTransferer(backend Backend, transfer Transferer, locations []string) Model {
 	m := New(backend)
 	m.transfer = transfer
 	m.locations = append([]string(nil), locations...)
 	sort.Strings(m.locations)
 	return m
-}
-
-type submitterAdapter struct{ submitter Submitter }
-
-func (a submitterAdapter) Submit(ctx context.Context, source, destination string, _ protocol.TransferSpec) (store.Job, error) {
-	return a.submitter.Submit(ctx, source, destination)
-}
-
-func (a submitterAdapter) Preview(context.Context, string, string, protocol.TransferSpec) (protocol.TransferPreview, error) {
-	return protocol.TransferPreview{}, fmt.Errorf("transfer preview is unavailable")
-}
-func (a submitterAdapter) Page(context.Context, string, string, int, int) (protocol.PreviewPage, error) {
-	return protocol.PreviewPage{}, fmt.Errorf("preview paging is unavailable")
 }
 
 type jobsMsg struct {
@@ -152,39 +138,81 @@ func (m Model) loadLogs() tea.Cmd {
 	}
 }
 
-func (m Model) submit() tea.Cmd {
+func (m Model) previewTransfer() tea.Cmd {
 	source, destination, options := m.source, m.destination, m.options
+	options.DryRun = true
 	return func() tea.Msg {
 		if m.transfer == nil {
-			return submitMsg{err: fmt.Errorf("transfer submission is unavailable")}
+			return previewMsg{err: fmt.Errorf("transfer preview is unavailable")}
 		}
-		if options.DryRun {
-			preview, err := m.transfer.Preview(context.Background(), source, destination, options)
-			return previewMsg{preview: preview, err: err}
-		}
+		preview, err := m.transfer.Preview(context.Background(), source, destination, options)
+		return previewMsg{preview: preview, err: err}
+	}
+}
+
+func (m Model) submitPreview() tea.Cmd {
+	source, destination, options := m.source, m.destination, m.options
+	options.DryRun = false
+	return func() tea.Msg {
 		job, err := m.transfer.Submit(context.Background(), source, destination, options)
 		return submitMsg{job: job, err: err}
 	}
+}
+
+func (m Model) previewBlockReason() string {
+	if m.preview.ExitCode != 0 {
+		return "dry run failed; edit the transfer and preview again"
+	}
+	if !m.preview.Complete {
+		return "preview is incomplete; edit the transfer and preview again"
+	}
+	if m.preview.DestinationConflict {
+		return "destination exists; enable overwrite and preview again"
+	}
+	expires, err := time.Parse(time.RFC3339, m.preview.ExpiresAt)
+	if err != nil || !time.Now().Before(expires) {
+		return "preview expired; run it again before submitting"
+	}
+	return ""
 }
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.height = msg.Height
+		m.width = msg.Width
+		m.ensureSelectedVisible()
 	case tea.KeyMsg:
+		if msg.String() == "ctrl+c" {
+			return m, tea.Quit
+		}
 		if m.view == confirmView {
 			switch msg.String() {
 			case "y", "Y":
 				action := m.confirmAction
+				if action == "submit" {
+					m.view = previewView
+					if reason := m.previewBlockReason(); reason != "" {
+						m.err = fmt.Errorf("%s", reason)
+						return m, nil
+					}
+					m.err = nil
+					m.loading = true
+					return m, m.submitPreview()
+				}
 				m.view = jobsView
 				m.loading = true
 				return m, m.action(action, m.confirmJobID)
 			case "n", "N", "esc", "q":
-				m.view = jobsView
+				if m.confirmAction == "submit" {
+					m.view = previewView
+				} else {
+					m.view = jobsView
+				}
 			}
 			return m, nil
 		}
-		if m.view == logsView || m.view == previewView {
+		if m.view == logsView || m.view == previewView || m.view == detailView {
 			if m.loading && (msg.String() == "pgdown" || msg.String() == "pagedown" || msg.String() == "pgup" || msg.String() == "pageup") {
 				return m, nil
 			}
@@ -195,16 +223,23 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 				return m, nil
 			case "down", "j":
-				m.scroll++
+				m.scroll = min(m.scroll+1, m.scrollLimit())
 				return m, nil
 			case "pgdown", "pagedown":
+				if m.scroll < m.scrollLimit() {
+					m.scroll = min(m.scroll+m.visibleLines(), m.scrollLimit())
+					return m, nil
+				}
 				if m.view == previewView && m.preview.NextOffset > 0 {
 					m.loading = true
 					return m, func() tea.Msg { return m.loadPreviewPage(m.preview.NextOffset) }
 				}
-				m.scroll += m.visibleLines()
 				return m, nil
 			case "pgup", "pageup":
+				if m.scroll > 0 {
+					m.scroll = max(0, m.scroll-m.visibleLines())
+					return m, nil
+				}
 				if m.view == previewView && m.previewOffset > 0 {
 					m.loading = true
 					offset := m.previewOffset - protocol.PreviewPageSize
@@ -213,14 +248,36 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					}
 					return m, func() tea.Msg { return m.loadPreviewPage(offset) }
 				}
-				m.scroll -= m.visibleLines()
-				if m.scroll < 0 {
-					m.scroll = 0
-				}
 				return m, nil
 			}
 		}
-		if m.view == logsView || m.view == detailView || m.view == previewView {
+		if m.view == previewView {
+			if m.loading {
+				return m, nil
+			}
+			switch msg.String() {
+			case "s":
+				if reason := m.previewBlockReason(); reason != "" {
+					m.err = fmt.Errorf("%s", reason)
+					return m, nil
+				}
+				m.err = nil
+				m.confirmAction = "submit"
+				m.view = confirmView
+			case "p":
+				m.err = nil
+				m.loading = true
+				return m, m.previewTransfer()
+			case "esc", "e":
+				m.view = formView
+				m.scroll = 0
+			case "q":
+				m.view = jobsView
+				m.scroll = 0
+			}
+			return m, nil
+		}
+		if m.view == logsView || m.view == detailView {
 			if msg.String() == "esc" || msg.String() == "q" {
 				m.view = jobsView
 				m.scroll = 0
@@ -242,19 +299,33 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if m.selected > 0 {
 				m.selected--
 			}
+			m.ensureSelectedVisible()
 		case "down", "j":
 			if m.selected < len(m.jobs)-1 {
 				m.selected++
 			}
+			m.ensureSelectedVisible()
+		case "pgup", "pageup":
+			m.selected = max(0, m.selected-m.jobsVisibleLines())
+			m.ensureSelectedVisible()
+		case "pgdown", "pagedown":
+			m.selected = min(len(m.jobs)-1, m.selected+m.jobsVisibleLines())
+			if m.selected < 0 {
+				m.selected = 0
+			}
+			m.ensureSelectedVisible()
 		case "enter", "d":
 			if len(m.jobs) > 0 {
 				m.view = detailView
+				m.scroll = 0
 			}
 		case "l":
-			m.view = logsView
-			m.scroll = 0
-			m.loading = true
-			return m, m.loadLogs()
+			if len(m.jobs) > 0 {
+				m.view = logsView
+				m.scroll = 0
+				m.loading = true
+				return m, m.loadLogs()
+			}
 		case "c":
 			if len(m.jobs) > 0 {
 				m.confirmAction = "cancel"
@@ -270,16 +341,17 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "n":
 			if m.transfer != nil {
 				m.view = formView
+				m.loading = false
 				m.source = ""
 				m.destination = ""
-				m.options = protocol.TransferSpec{}
+				m.options = protocol.TransferSpec{DryRun: true}
 				m.focus = 0
 				m.err = nil
 			}
 		}
 	case jobsMsg:
-		selectedID := ""
-		if len(m.jobs) > 0 && m.selected < len(m.jobs) {
+		selectedID := m.selectJobID
+		if selectedID == "" && len(m.jobs) > 0 && m.selected < len(m.jobs) {
 			selectedID = m.jobs[m.selected].ID
 		}
 		m.allJobs = msg.jobs
@@ -287,11 +359,15 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		for i, job := range m.jobs {
 			if job.ID == selectedID {
 				m.selected = i
+				m.selectJobID = ""
 				break
 			}
 		}
-		m.err = msg.err
-		m.loading = false
+		m.ensureSelectedVisible()
+		if m.view == jobsView || m.view == detailView {
+			m.err = msg.err
+			m.loading = false
+		}
 	case actionMsg:
 		m.err = msg.err
 		m.loading = false
@@ -304,7 +380,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.applyFilter()
 		}
 	case logsMsg:
-		m.logs = msg.text
+		if m.view != logsView {
+			return m, nil
+		}
+		m.logs = safeTerminalText(msg.text)
 		m.scroll = 0
 		m.err = msg.err
 		m.loading = false
@@ -313,6 +392,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.err = msg.err
 		if msg.err == nil {
 			m.view = jobsView
+			m.filter = "all"
+			m.selectJobID = msg.job.ID
 			m.loading = true
 			return m, m.refresh
 		}
@@ -344,16 +425,143 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 func (m Model) visibleLines() int {
-	if m.height > 10 {
-		return m.height - 10
+	if m.height <= 0 {
+		return 20
 	}
-	return 20
+	reserved := 5
+	if m.view == previewView {
+		reserved = 12
+		if m.preview.NextOffset > 0 {
+			reserved++
+		}
+		if m.previewOffset > 0 {
+			reserved++
+		}
+	}
+	if m.err != nil {
+		reserved += 2
+	}
+	return max(1, m.height-reserved)
+}
+
+func (m Model) previewContent() string {
+	status := "incomplete"
+	if m.preview.Complete {
+		status = "complete"
+	}
+	lines := []string{
+		"Source:      " + m.preview.Source,
+		"Destination: " + m.preview.Destination,
+		fmt.Sprintf("Exists:      %t", m.preview.DestinationExists),
+		fmt.Sprintf("Exit code:   %d", m.preview.ExitCode),
+		fmt.Sprintf("Changes:     %d added, %d updated, %d metadata", m.preview.Counts.Added, m.preview.Counts.Updated, m.preview.Counts.Metadata),
+		"Preview:     " + status,
+	}
+	if m.preview.DestinationConflict {
+		lines = append(lines, "Conflict: destination exists; enable overwrite to submit")
+	}
+	lines = append(lines, "")
+	for _, change := range m.preview.Changes {
+		lines = append(lines, fmt.Sprintf("%-9s %q (%s)", change.Action, change.DestinationPath, change.Itemize))
+	}
+	if m.preview.Stderr != "" {
+		lines = append(lines, "[stderr]")
+		lines = append(lines, strings.Split(strings.TrimSuffix(previewDiagnostic(m.preview.Stderr), "\n"), "\n")...)
+	}
+	if len(m.preview.Changes) == 0 {
+		lines = append(lines, "(no changes)")
+	}
+	return m.wrapLines(strings.Join(lines, "\n"))
+}
+
+func (m Model) wrapLines(content string) string {
+	if m.width <= 0 {
+		return content
+	}
+	limit := max(1, m.width-1)
+	var result []string
+	for _, line := range strings.Split(content, "\n") {
+		runes := []rune(line)
+		if len(runes) == 0 {
+			result = append(result, "")
+			continue
+		}
+		for first := true; len(runes) > 0; first = false {
+			prefix := ""
+			if !first {
+				prefix = "  "
+			}
+			count := min(len(runes), max(1, limit-len(prefix)))
+			result = append(result, prefix+string(runes[:count]))
+			runes = runes[count:]
+		}
+	}
+	return strings.Join(result, "\n")
+}
+
+func previewDiagnostic(raw string) string {
+	const maxBytes = 8 * 1024
+	if len(raw) > maxBytes {
+		raw = raw[:2048] + "\n… preview diagnostic shortened for the TUI …\n" + raw[len(raw)-4096:]
+	}
+	return safeTerminalText(raw)
+}
+
+func safeTerminalText(raw string) string {
+	var b strings.Builder
+	for _, r := range raw {
+		switch {
+		case r == '\r':
+			b.WriteByte('\n')
+		case r == '\n' || r == '\t':
+			b.WriteRune(r)
+		case unicode.IsControl(r):
+			fmt.Fprintf(&b, "\\x%02X", r)
+		default:
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+func (m Model) scrollLimit() int {
+	content := m.wrapLines(m.logs)
+	if m.view == previewView {
+		content = m.previewContent()
+	} else if m.view == detailView {
+		content = m.detailContent()
+	}
+	return max(0, len(strings.Split(content, "\n"))-m.visibleLines())
+}
+
+func (m Model) detailContent() string {
+	if len(m.jobs) == 0 {
+		return ""
+	}
+	job := m.jobs[m.selected]
+	lines := []string{
+		"ID:          " + job.ID,
+		"State:       " + string(job.State),
+		"Executor:    " + job.Executor,
+		"Source:      " + job.Spec.Source,
+		"Destination: " + job.Spec.Destination,
+	}
+	if job.Progress != nil {
+		lines = append(lines, fmt.Sprintf("Progress:    %.1f%% (%d/%d bytes)", job.Progress.Percent, job.Progress.BytesTransferred, job.Progress.TotalBytes))
+	}
+	if job.Verification != nil {
+		lines = append(lines, fmt.Sprintf("Verified:    %d files, %d directories, %d symlinks (%s)", job.Verification.Files, job.Verification.Directories, job.Verification.Symlinks, job.Verification.Algorithm))
+	}
+	if job.Error != "" {
+		lines = append(lines, "Error:       "+safeTerminalText(job.Error))
+	}
+	return m.wrapLines(strings.Join(lines, "\n"))
 }
 func (m Model) visible(text string) string {
 	lines := strings.Split(text, "\n")
 	start := m.scroll
-	if start > len(lines)-1 {
-		start = len(lines) - 1
+	if start > len(lines)-m.visibleLines() {
+		start = max(0, len(lines)-m.visibleLines())
 	}
 	if start < 0 {
 		start = 0
@@ -363,6 +571,28 @@ func (m Model) visible(text string) string {
 		end = len(lines)
 	}
 	return strings.Join(lines[start:end], "\n")
+}
+
+func (m Model) jobsVisibleLines() int {
+	if m.height <= 0 {
+		return max(1, len(m.jobs))
+	}
+	reserved := 5
+	if m.err != nil {
+		reserved += 2
+	}
+	return max(1, m.height-reserved)
+}
+
+func (m *Model) ensureSelectedVisible() {
+	visible := m.jobsVisibleLines()
+	if m.selected < m.listOffset {
+		m.listOffset = m.selected
+	}
+	if m.selected >= m.listOffset+visible {
+		m.listOffset = m.selected - visible + 1
+	}
+	m.listOffset = min(max(0, m.listOffset), max(0, len(m.jobs)-visible))
 }
 
 func (m *Model) nextFilter() {
@@ -398,38 +628,54 @@ func (m *Model) applyFilter() {
 	if m.selected < 0 {
 		m.selected = 0
 	}
+	m.ensureSelectedVisible()
 }
 
 func (m Model) updateForm(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	if m.loading {
+		if msg.String() == "ctrl+c" {
+			return m, tea.Quit
+		}
+		return m, nil
+	}
 	switch msg.String() {
 	case "ctrl+c":
 		return m, tea.Quit
 	case "esc":
 		m.view = jobsView
 	case "tab", "down":
-		m.focus = (m.focus + 1) % 6
+		m.focus = (m.focus + 1) % 5
 	case "up":
-		m.focus = (m.focus + 5) % 6
+		m.focus = (m.focus + 4) % 5
 	case "backspace":
 		if m.focus == 0 && len(m.source) > 0 {
-			m.source = m.source[:len(m.source)-1]
+			_, width := utf8.DecodeLastRuneInString(m.source)
+			m.source = m.source[:len(m.source)-width]
 		}
 		if m.focus == 1 && len(m.destination) > 0 {
-			m.destination = m.destination[:len(m.destination)-1]
+			_, width := utf8.DecodeLastRuneInString(m.destination)
+			m.destination = m.destination[:len(m.destination)-width]
 		}
 	case "space", " ":
-		m.toggleOption()
+		if m.focus == 0 {
+			m.source += " "
+		} else if m.focus == 1 {
+			m.destination += " "
+		} else {
+			m.toggleOption()
+		}
 	case "enter":
 		if m.focus < 2 {
 			m.focus++
-		} else if m.focus < 5 {
+		} else if m.focus < 4 {
 			m.toggleOption()
 			m.focus++
 		} else if m.source == "" || m.destination == "" {
 			m.err = fmt.Errorf("source and destination are required")
 		} else {
+			m.err = nil
 			m.loading = true
-			return m, m.submit()
+			return m, m.previewTransfer()
 		}
 	default:
 		if len(msg.Runes) > 0 {
@@ -446,12 +692,10 @@ func (m Model) updateForm(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 func (m *Model) toggleOption() {
 	switch m.focus {
 	case 2:
-		m.options.DryRun = !m.options.DryRun
-	case 3:
 		m.options.Overwrite = !m.options.Overwrite
-	case 4:
+	case 3:
 		m.options.Contents = !m.options.Contents
-	case 5:
+	case 4:
 		m.options.Verify = !m.options.Verify
 	}
 }
@@ -465,49 +709,45 @@ func (m Model) View() string {
 		}
 		b.WriteString(field("Source", m.source, m.focus == 0))
 		b.WriteString(field("Destination", m.destination, m.focus == 1))
-		b.WriteString(check("Dry run", m.options.DryRun, m.focus == 2))
-		b.WriteString(check("Overwrite", m.options.Overwrite, m.focus == 3))
-		b.WriteString(check("Contents", m.options.Contents, m.focus == 4))
-		b.WriteString(check("Verify SHA-256", m.options.Verify, m.focus == 5))
+		b.WriteString(check("Overwrite", m.options.Overwrite, m.focus == 2))
+		b.WriteString(check("Contents", m.options.Contents, m.focus == 3))
+		b.WriteString(check("Verify SHA-256", m.options.Verify, m.focus == 4))
 		if m.loading {
 			b.WriteString("\nworking...\n")
 		} else {
-			b.WriteString("\nenter: next/toggle/submit  tab: next  space: toggle  esc: cancel\n")
+			b.WriteString("\nenter: next/preview  tab: next  space: toggle  esc: cancel\n")
 		}
 		if m.err != nil {
 			b.WriteString("\nerror: " + m.err.Error() + "\n")
 		}
-		return b.String()
+		return m.wrapLines(b.String())
 	}
 	if m.view == previewView {
 		b.WriteString("Transfer preview\n\n")
-		b.WriteString(fmt.Sprintf("Source:      %s\nDestination: %s\nExists:      %t\nExit code:   %d\nChanges:     %d added, %d updated, %d metadata\n", m.preview.Source, m.preview.Destination, m.preview.DestinationExists, m.preview.ExitCode, m.preview.Counts.Added, m.preview.Counts.Updated, m.preview.Counts.Metadata))
-		if m.preview.DestinationConflict {
-			b.WriteString("Conflict:    destination exists; enable overwrite to submit\n")
-		}
-		var lines strings.Builder
-		for _, change := range m.preview.Changes {
-			lines.WriteString(fmt.Sprintf("%-9s %q (%s)\n", change.Action, change.DestinationPath, change.Itemize))
-		}
-		b.WriteString("\n" + m.visible(lines.String()))
+		b.WriteString(m.visible(m.previewContent()))
 		if m.preview.NextOffset > 0 {
-			b.WriteString("\nMore changes: PageDown\n")
+			b.WriteString("\nMore changes: PageDown")
 		}
 		if m.previewOffset > 0 {
-			b.WriteString("Previous changes: PageUp\n")
-		}
-		if m.preview.Stderr != "" {
-			b.WriteString("\n[stderr]\n" + m.preview.Stderr)
+			b.WriteString("\nPrevious changes: PageUp")
 		}
 		if m.err != nil {
-			b.WriteString("\nerror: " + m.err.Error() + "\n")
+			b.WriteString("\n" + fitLine("error: "+m.err.Error(), m.width))
 		}
-		b.WriteString("\n↑/↓: scroll  PageUp/PageDown: pages  esc/q: back\n")
+		if m.loading {
+			b.WriteString("\nworking...")
+		} else if reason := m.previewBlockReason(); reason != "" {
+			b.WriteString("\n" + fitLine("Submit unavailable: "+reason, m.width))
+		} else {
+			b.WriteString("\nDestination is rechecked at submission.")
+		}
+		b.WriteString("\n\n" + fitLine("↑/↓ PgUp/PgDn: scroll/pages  s: submit  p: preview again", m.width) + "\n")
+		b.WriteString(fitLine("e/Esc: edit  q: jobs", m.width) + "\n")
 		return b.String()
 	}
 	if m.view == logsView {
 		b.WriteString("Job logs\n\n")
-		b.WriteString(m.visible(m.logs))
+		b.WriteString(m.visible(m.wrapLines(m.logs)))
 		if m.logs == "" {
 			b.WriteString("(no logs)\n")
 		}
@@ -518,31 +758,35 @@ func (m Model) View() string {
 		return b.String()
 	}
 	if m.view == confirmView {
+		if m.confirmAction == "submit" {
+			return m.wrapLines(fmt.Sprintf("Submit this transfer? (y/N)\n\nSource:      %s\nDestination: %s\nOverwrite:   %t\nContents:    %t\nVerify:      %t\n", m.preview.Source, m.preview.Destination, m.options.Overwrite, m.options.Contents, m.options.Verify))
+		}
 		return fmt.Sprintf("%s %s? (y/N)\n", strings.ToUpper(m.confirmAction), m.confirmJobID)
 	}
 	if m.view == detailView && len(m.jobs) > 0 {
-		job := m.jobs[m.selected]
 		b.WriteString("Job details\n\n")
-		b.WriteString(fmt.Sprintf("ID:          %s\nState:       %s\nExecutor:    %s\nSource:      %s\nDestination: %s\n", job.ID, job.State, job.Executor, job.Spec.Source, job.Spec.Destination))
-		if job.Progress != nil {
-			b.WriteString(fmt.Sprintf("Progress:    %.1f%% (%d/%d bytes)\n", job.Progress.Percent, job.Progress.BytesTransferred, job.Progress.TotalBytes))
-		}
-		if job.Verification != nil {
-			b.WriteString(fmt.Sprintf("Verified:    %d files, %d directories, %d symlinks (%s)\n", job.Verification.Files, job.Verification.Directories, job.Verification.Symlinks, job.Verification.Algorithm))
-		}
-		if job.Error != "" {
-			b.WriteString("Error:       " + job.Error + "\n")
-		}
-		b.WriteString("\nesc/q: back\n")
+		b.WriteString(m.visible(m.detailContent()))
+		b.WriteString("\n\n↑/↓ PgUp/PgDn: scroll  esc/q: back\n")
 		return b.String()
 	}
-	b.WriteString("route-xfer jobs [filter: " + m.filter + "]\n\n")
+	b.WriteString("route-xfer jobs [filter: " + m.filter + "]")
+	if len(m.jobs) > m.jobsVisibleLines() {
+		start := min(m.listOffset, len(m.jobs)-m.jobsVisibleLines())
+		b.WriteString(fmt.Sprintf(" [%d-%d/%d]", start+1, start+m.jobsVisibleLines(), len(m.jobs)))
+	}
 	if m.loading {
+		b.WriteString(" [refreshing]")
+	}
+	b.WriteString("\n\n")
+	if m.loading && len(m.jobs) == 0 {
 		b.WriteString("loading...\n")
 	} else if len(m.jobs) == 0 {
 		b.WriteString("No jobs.\n")
 	} else {
-		for i, job := range m.jobs {
+		start := min(m.listOffset, max(0, len(m.jobs)-m.jobsVisibleLines()))
+		end := min(len(m.jobs), start+m.jobsVisibleLines())
+		for i := start; i < end; i++ {
+			job := m.jobs[i]
 			cursor := " "
 			if i == m.selected {
 				cursor = ">"
@@ -551,14 +795,31 @@ func (m Model) View() string {
 			if job.Progress != nil {
 				progress = fmt.Sprintf(" %.1f%%", job.Progress.Percent)
 			}
-			b.WriteString(fmt.Sprintf("%s %-28s %-16s %-12s%s %s → %s\n", cursor, job.ID, job.State, job.Executor, progress, job.Route.Source.Location, job.Route.Destination.Location))
+			line := fmt.Sprintf("%s %-28s %-14s%s %s → %s", cursor, job.ID, job.State, progress, job.Route.Source.Location, job.Route.Destination.Location)
+			b.WriteString(fitLine(line, m.width))
+			b.WriteByte('\n')
 		}
 	}
 	if m.err != nil {
-		b.WriteString("\nerror: " + m.err.Error() + "\n")
+		b.WriteString("\n" + fitLine("error: "+m.err.Error(), m.width) + "\n")
 	}
-	b.WriteString("\n↑/↓: select  enter/d: details  l: logs  n: new  f: filter  c: cancel  R: retry  r: refresh  q: quit\n")
+	b.WriteString("\n" + fitLine("↑/↓ PgUp/PgDn: select  enter/d: details  l: logs  n: new  f: filter", m.width) + "\n")
+	b.WriteString(fitLine("c: cancel  R: retry  r: refresh  q: quit", m.width) + "\n")
 	return b.String()
+}
+
+func fitLine(line string, width int) string {
+	if width <= 0 {
+		return line
+	}
+	runes := []rune(line)
+	if len(runes) < width {
+		return line
+	}
+	if width == 1 {
+		return "…"
+	}
+	return string(runes[:width-2]) + "…"
 }
 
 func field(label, value string, active bool) string {

@@ -108,3 +108,20 @@ The plan should report `local`, and the job should complete without a
 verification SSH socket. Compare independent hashes before removing only the
 disposable source and destination. A destination inside the source, an ancestor
 of it, or an equivalent path through a symlink must be rejected.
+
+## Terminal interface check
+
+With a configured executor, start `route-xfer tui --executor NODE`. Check the
+jobs list, move through it with arrow keys and PageUp/PageDown, and open one
+job with Enter. Escape returns to the list; `l` opens its logs from there.
+Escape returns from logs. This is read-only.
+
+For a transfer check, use a small disposable source file and a unique new
+destination under locations you own. Press `n`, enter the two `LOCATION:path`
+references, enable SHA-256 verification with Space on its option, and run the
+preview. Check the exact resolved paths and proposed changes. Press `s`, then
+`y` to submit. The new job becomes selected. Confirm it reaches `COMPLETED`,
+compare independent hashes
+of the exact source and destination files, and remove only those disposable
+files. Use `q` to quit the TUI. Leave cancel and retry testing for a separate
+disposable long-running job; never select an existing work job for that check.

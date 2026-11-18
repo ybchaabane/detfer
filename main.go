@@ -957,7 +957,7 @@ func printJob(job store.Job) {
 func remoteHome(ctx context.Context, node model.Node) (string, error) {
 	result, err := (process.OSRunner{}).Run(ctx, endpoint.Command(node, "printf", "%s", "$HOME"))
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("connect to executor %q: %w", node.Name, err)
 	}
 	home, err := endpoint.ParseProbeValue(result)
 	if err != nil {

@@ -31,7 +31,7 @@ func (c Client) Call(ctx context.Context, node model.Node, request protocol.Requ
 	command.Stdin = append(data, '\n')
 	result, err := c.Runner.Run(ctx, command)
 	if err != nil {
-		return protocol.Response{}, fmt.Errorf("agent RPC: %w", err)
+		return protocol.Response{}, fmt.Errorf("agent RPC to executor %q: %w", node.Name, err)
 	}
 	var response protocol.Response
 	if err := json.Unmarshal(result.Stdout, &response); err != nil {

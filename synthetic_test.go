@@ -49,6 +49,10 @@ while [ "$#" -gt 0 ]; do
   esac
 done
 case "$1" in executor|source) ;; *) exit 2 ;; esac
+if [ "$1" = executor ] && [ -e "$ROUTE_XFER_SYNTH_HOME/executor-offline" ]; then
+  printf 'ssh: executor is unreachable\n' >&2
+  exit 255
+fi
 shift
 export HOME="$ROUTE_XFER_SYNTH_HOME"
 if [ "$master" -eq 1 ]; then
@@ -121,6 +125,16 @@ fi
 		output, err := cmd.CombinedOutput()
 		if err != nil {
 			t.Fatalf("route-xfer %v: %v: %s", args, err, output)
+		}
+		return output
+	}
+	runFailure := func(args ...string) []byte {
+		t.Helper()
+		cmd := exec.Command(binary, args...)
+		cmd.Env = env
+		output, err := cmd.CombinedOutput()
+		if err == nil {
+			t.Fatalf("route-xfer %v unexpectedly succeeded: %s", args, output)
 		}
 		return output
 	}
@@ -250,6 +264,62 @@ fi
 	if slowJob.State != store.Completed {
 		t.Fatalf("cancelled job did not complete on retry: %+v", slowJob)
 	}
+	offlineMarker := filepath.Join(executorHome, "executor-offline")
+	var offlineJob store.Job
+	if err := json.Unmarshal(run("cp", "--verify", "--json", "src:slow-payload", "dst:offline-completed"), &offlineJob); err != nil {
+		t.Fatal(err)
+	}
+	if offlineJob.State != store.Running {
+		t.Fatalf("offline test job did not remain active: %+v", offlineJob)
+	}
+	if err := os.WriteFile(offlineMarker, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if output := runFailure("status", offlineJob.ID, "--json"); !bytes.Contains(output, []byte("connect to executor \"executor\"")) {
+		t.Fatalf("status did not report executor outage: %s", output)
+	}
+	var unavailable struct {
+		Jobs   []store.Job `json:"jobs"`
+		Errors []struct {
+			Executor string `json:"executor"`
+			Error    string `json:"error"`
+		} `json:"errors"`
+	}
+	if err := json.Unmarshal(runFailure("jobs", "--executor", "executor", "--json"), &unavailable); err != nil {
+		t.Fatal(err)
+	}
+	if len(unavailable.Jobs) != 0 || len(unavailable.Errors) != 1 || unavailable.Errors[0].Executor != "executor" || !strings.Contains(unavailable.Errors[0].Error, "connect to executor") {
+		t.Fatalf("jobs did not identify unavailable executor: %+v", unavailable)
+	}
+	localStore := store.New(jobStoreRoot(executorHome))
+	deadline = time.Now().Add(8 * time.Second)
+	for time.Now().Before(deadline) {
+		persisted, err := localStore.Get(offlineJob.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if persisted.State == store.Completed {
+			break
+		}
+		if persisted.State == store.Failed || persisted.State == store.AuthRequired {
+			t.Fatalf("offline job failed while controller was unreachable: %+v", persisted)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	persisted, err := localStore.Get(offlineJob.ID)
+	if err != nil || persisted.State != store.Completed {
+		t.Fatalf("job did not complete while controller was offline: %+v, err = %v", persisted, err)
+	}
+	if err := os.Remove(offlineMarker); err != nil {
+		t.Fatal(err)
+	}
+	offlineJob = waitJob(offlineJob.ID)
+	if offlineJob.State != store.Completed || offlineJob.Verification == nil {
+		t.Fatalf("offline job was not verified after reconnect: %+v", offlineJob)
+	}
+	if copied, err := os.ReadFile(filepath.Join(destinationRoot, "offline-completed")); err != nil || !bytes.Equal(copied, payload) {
+		t.Fatalf("offline job destination = %q, err = %v", copied, err)
+	}
 	var crashed store.Job
 	if err := json.Unmarshal(run("cp", "--json", "src:crash-payload", "dst:crash-retried"), &crashed); err != nil {
 		t.Fatal(err)
@@ -291,7 +361,16 @@ fi
 	if err := syscall.Kill(verifiedCrash.PID, syscall.SIGKILL); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(offlineMarker, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
 	time.Sleep(2200 * time.Millisecond)
+	if output := runFailure("status", verifiedCrash.ID, "--json"); !bytes.Contains(output, []byte("connect to executor \"executor\"")) {
+		t.Fatalf("status did not report executor outage after worker loss: %s", output)
+	}
+	if err := os.Remove(offlineMarker); err != nil {
+		t.Fatal(err)
+	}
 	if err := json.Unmarshal(run("status", verifiedCrash.ID, "--json"), &verifiedCrash); err != nil {
 		t.Fatal(err)
 	}

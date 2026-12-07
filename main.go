@@ -33,7 +33,7 @@ import (
 	"route-xfer/internal/worker"
 )
 
-var version = "0.1.0-dev"
+var version = "0.2.0-dev"
 
 func main() {
 	if len(os.Args) < 2 {
@@ -112,7 +112,7 @@ func main() {
 	}
 }
 func usage() {
-	fmt.Println("usage: route-xfer {version|endpoints|plan|setup|doctor|cp|jobs|tui|gc|prune|status|logs|follow|cancel|retry}")
+	fmt.Println("usage: detfer {version|endpoints|plan|setup|doctor|cp|jobs|tui|gc|prune|status|logs|follow|cancel|retry}")
 }
 func configPath() string {
 	if p := os.Getenv("ROUTE_XFER_CONFIG"); p != "" {

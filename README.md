@@ -1,20 +1,20 @@
-# route-xfer
+# detfer
 
 Run rsync transfers between machines you reach over SSH. The destination runs
 the copy, so you can close your terminal and check the job later. For a transfer
 between two machines, the destination pulls directly from the source. When both
 paths are on the same machine, it runs a local copy there.
 
-I started route-xfer a few months ago because I wanted to move files between
+I started this tool a few months ago because I wanted to move files between
 machines without sending the data through my laptop or keeping a terminal open.
 I came back to it with a coding agent to polish the setup and terminal UI. If
 you do this kind of transfer often, you might find it useful too.
 
 ## Quickstart
 
-1. Download the Linux amd64 or arm64 binary from [GitHub Releases](https://github.com/ybchaabane/route-xfer/releases)
+1. Download the Linux amd64 or arm64 binary from [GitHub Releases](https://github.com/ybchaabane/detfer/releases)
    and [check the archive checksum](docs/release.md#install). To build from
-   source with Go 1.26 or newer, run `CGO_ENABLED=0 go build -o route-xfer .`.
+   source with Go 1.26 or newer, run `CGO_ENABLED=0 go build -o detfer .`.
 2. Copy the [example config](examples/config.toml) to
    `~/.config/route-xfer/config.toml` and replace the SSH aliases and filesystem
    roots with your own. The commands below use the example's node and location
@@ -29,26 +29,26 @@ From the directory containing the extracted or built binary, install the
 runtime on the destination and check the route:
 
 ```bash
-./route-xfer setup gamma --targets gamma,alpha --binary ./route-xfer
-./route-xfer doctor gamma --targets gamma,alpha
+./detfer setup gamma --targets gamma,alpha --binary ./detfer
+./detfer doctor gamma --targets gamma,alpha
 ```
 
 Replace `report.tar` with a file in the source location. Preview the transfer,
 then submit it to a new destination and check the job:
 
 ```bash
-./route-xfer cp --dry-run alpha-work:report.tar gamma-project:report.tar
-./route-xfer cp --verify alpha-work:report.tar gamma-project:report.tar
-./route-xfer jobs --executor gamma
+./detfer cp --dry-run alpha-work:report.tar gamma-project:report.tar
+./detfer cp --verify alpha-work:report.tar gamma-project:report.tar
+./detfer jobs --executor gamma
 ```
 
-Use `./route-xfer tui --executor gamma` to browse jobs from the terminal.
+Use `./detfer tui --executor gamma` to browse jobs from the terminal.
 The copy command returns a job ID that you can pass to `status`, `logs`,
 `cancel`, or `retry`. With `--verify`, the worker reads the copied files again
 to compare SHA-256 hashes. Add `--foreground` to wait for the outcome.
 
 For two locations on the same node, run `setup NODE --local-only --binary
-./route-xfer` and `doctor NODE --local-only`. That route needs only the
+./detfer` and `doctor NODE --local-only`. That route needs only the
 controller-to-executor SSH connection.
 
 ## Documentation
@@ -57,6 +57,7 @@ controller-to-executor SSH connection.
 - [Transfer previews, overwrite rules, and recovery](docs/transfers.md)
 - [Install, upgrade, and rollback](docs/release.md)
 - [Manual SSH smoke tests](docs/manual-testing.md)
+- [Project roadmap](https://github.com/ybchaabane/detfer/issues)
 
 The supported routes are same-node copies and direct pulls. The destination
 must be able to reach the source over SSH for a direct pull. Go tests include

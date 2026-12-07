@@ -31,9 +31,20 @@ jobs:
         with:
           go-version-file: go.mod
           cache-dependency-path: go.sum
-      - run: bash scripts/package-release.sh 0.1.0 dist
-      - run: cd dist && sha256sum -c SHA256SUMS
-      - run: tar -xOzf dist/route-xfer-v0.1.0-linux-amd64.tar.gz route-xfer > /tmp/route-xfer && chmod +x /tmp/route-xfer && test "$(/tmp/route-xfer version)" = 0.1.0
+      - name: Build and verify Linux archives
+        run: |
+          version=0.0.0
+          if [[ $GITHUB_REF == refs/tags/v* ]]; then
+            version=${GITHUB_REF_NAME#v}
+          fi
+          bash scripts/package-release.sh "$version" dist
+          (cd dist && sha256sum -c SHA256SUMS)
+          for arch in amd64 arm64; do
+            tar -xOzf "dist/detfer-v$version-linux-$arch.tar.gz" LICENSE | cmp - LICENSE
+          done
+          tar -xzf "dist/detfer-v$version-linux-amd64.tar.gz" -C "$RUNNER_TEMP" detfer
+          test "$("$RUNNER_TEMP/detfer" version)" = "$version"
+        shell: bash
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')

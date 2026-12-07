@@ -769,7 +769,7 @@ func (m Model) View() string {
 		b.WriteString("\n\n↑/↓ PgUp/PgDn: scroll  esc/q: back\n")
 		return b.String()
 	}
-	b.WriteString("route-xfer jobs [filter: " + m.filter + "]")
+	b.WriteString("detfer jobs [filter: " + m.filter + "]")
 	if len(m.jobs) > m.jobsVisibleLines() {
 		start := min(m.listOffset, len(m.jobs)-m.jobsVisibleLines())
 		b.WriteString(fmt.Sprintf(" [%d-%d/%d]", start+1, start+m.jobsVisibleLines(), len(m.jobs)))

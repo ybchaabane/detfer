@@ -40,9 +40,9 @@ destination. It does not modify the source.
    ```bash
    export ROUTE_XFER_CONFIG="$HOME/.config/route-xfer/config.toml"
    build_dir=$(mktemp -d)
-   CGO_ENABLED=0 go build -o "$build_dir/route-xfer" .
-   "$build_dir/route-xfer" setup executor --targets executor,source --binary "$build_dir/route-xfer"
-   "$build_dir/route-xfer" doctor executor --targets executor,source
+   CGO_ENABLED=0 go build -o "$build_dir/detfer" .
+   "$build_dir/detfer" setup executor --targets executor,source --binary "$build_dir/detfer"
+   "$build_dir/detfer" doctor executor --targets executor,source
    ```
 
 ## Copy and inspect
@@ -52,19 +52,19 @@ name below the executor root and confirm it does not exist. Replace `FILE` and
 `UNIQUE_DESTINATION` in these commands:
 
 ```bash
-"$build_dir/route-xfer" plan source-test:FILE executor-test:UNIQUE_DESTINATION
-"$build_dir/route-xfer" cp --dry-run source-test:FILE executor-test:UNIQUE_DESTINATION
-"$build_dir/route-xfer" cp source-test:FILE executor-test:UNIQUE_DESTINATION
-"$build_dir/route-xfer" cp --verify source-test:FILE executor-test:ANOTHER_UNIQUE_DESTINATION
+"$build_dir/detfer" plan source-test:FILE executor-test:UNIQUE_DESTINATION
+"$build_dir/detfer" cp --dry-run source-test:FILE executor-test:UNIQUE_DESTINATION
+"$build_dir/detfer" cp source-test:FILE executor-test:UNIQUE_DESTINATION
+"$build_dir/detfer" cp --verify source-test:FILE executor-test:ANOTHER_UNIQUE_DESTINATION
 ```
 
 The last command prints a job ID. After it exits, run a new CLI process in the
 same shell to check the persisted job:
 
 ```bash
-"$build_dir/route-xfer" status JOB_ID
-"$build_dir/route-xfer" logs JOB_ID --stream stderr
-"$build_dir/route-xfer" logs JOB_ID --stream stdout
+"$build_dir/detfer" status JOB_ID
+"$build_dir/detfer" logs JOB_ID --stream stderr
+"$build_dir/detfer" logs JOB_ID --stream stdout
 ```
 
 Wait for `COMPLETED`, then compare SHA-256 hashes of the exact source and
@@ -111,7 +111,7 @@ of it, or an equivalent path through a symlink must be rejected.
 
 ## Terminal interface check
 
-With a configured executor, start `route-xfer tui --executor NODE`. Check the
+With a configured executor, start `detfer tui --executor NODE`. Check the
 jobs list, move through it with arrow keys and PageUp/PageDown, and open one
 job with Enter. Escape returns to the list; `l` opens its logs from there.
 Escape returns from logs. This is read-only.

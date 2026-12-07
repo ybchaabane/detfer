@@ -11,14 +11,14 @@ overlap, including paths that overlap through symlinks, are rejected.
 The default copies the source path itself:
 
 ```bash
-route-xfer cp alpha-work:run42 gamma-project:run42
+detfer cp alpha-work:run42 gamma-project:run42
 ```
 
 Use `--contents` when the source is a directory and only its contents should
 be copied:
 
 ```bash
-route-xfer cp --contents alpha-work:run42 gamma-project:run42
+detfer cp --contents alpha-work:run42 gamma-project:run42
 ```
 
 The tool does not implement deletion or synchronization. `--overwrite` only
@@ -26,7 +26,7 @@ allows rsync's normal merge/overwrite behavior when the destination already
 exists:
 
 ```bash
-route-xfer cp --overwrite alpha-work:run42 gamma-project:run42
+detfer cp --overwrite alpha-work:run42 gamma-project:run42
 ```
 
 Without `--overwrite`, a new submission fails before a worker is launched if
@@ -43,7 +43,7 @@ retryable.
 persistent job:
 
 ```bash
-route-xfer cp --dry-run alpha-work:run42 gamma-project:run42
+detfer cp --dry-run alpha-work:run42 gamma-project:run42
 ```
 
 The preview reports executor-resolved paths, destination conflicts, exit code,
@@ -61,9 +61,9 @@ Workers retain raw rsync stdout and stderr logs. They also best-effort parse
 `rsync --info=progress2` output into job metadata. Progress is available in:
 
 ```bash
-route-xfer status JOB
-route-xfer status JOB --json
-route-xfer tui --executor gamma
+detfer status JOB
+detfer status JOB --json
+detfer tui --executor gamma
 ```
 
 Without `--executor`, `jobs` and the TUI query nodes marked `executor = true`
@@ -77,8 +77,8 @@ the authoritative diagnostic output in that case.
 
 ## Terminal interface
 
-Run `route-xfer tui` to see jobs from configured executor nodes, or
-`route-xfer tui --executor NODE` to inspect one. Use arrow keys or PageUp and
+Run `detfer tui` to see jobs from configured executor nodes, or
+`detfer tui --executor NODE` to inspect one. Use arrow keys or PageUp and
 PageDown to select a job; Enter shows details and `l` shows logs. Press `f` to
 cycle the all, active, failed, and completed filters. `c` cancels and `R`
 retries the selected job after an explicit confirmation. Press `q` to leave.
@@ -136,7 +136,7 @@ and inspection.
 Add `--verify` to hash copied files on both remotes after rsync exits:
 
 ```bash
-route-xfer cp --verify source-work:run42 executor-work:run42
+detfer cp --verify source-work:run42 executor-work:run42
 ```
 
 The worker remains in `VERIFYING` until the source and destination manifests

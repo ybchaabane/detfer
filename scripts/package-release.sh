@@ -20,7 +20,7 @@ shopt -s nullglob
 for release_arch in amd64 arm64; do
   stage_dir=$(mktemp -d)
   trap 'rm -rf -- "$stage_dir"' EXIT
-  CGO_ENABLED=0 GOOS=linux GOARCH=$release_arch go build -trimpath -ldflags="-s -w -X main.version=$release_version" -o "$stage_dir/route-xfer" .
+  CGO_ENABLED=0 GOOS=linux GOARCH=$release_arch go build -trimpath -ldflags="-s -w -X main.version=$release_version" -o "$stage_dir/detfer" .
   install -m 644 LICENSE "$stage_dir/LICENSE"
   install -Dm 644 "$go_license" "$stage_dir/licenses/Go/LICENSE"
   install -Dm 644 "$go_root/PATENTS" "$stage_dir/licenses/Go/PATENTS"
@@ -37,11 +37,11 @@ for release_arch in amd64 arm64; do
         install -Dm 644 "$notice" "$stage_dir/licenses/$module/${notice##*/}"
       done
     done
-  tar -C "$stage_dir" --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cf - route-xfer LICENSE licenses | gzip -n > "$output_dir/route-xfer-v${release_version}-linux-${release_arch}.tar.gz"
+  tar -C "$stage_dir" --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cf - detfer LICENSE licenses | gzip -n > "$output_dir/detfer-v${release_version}-linux-${release_arch}.tar.gz"
   rm -rf -- "$stage_dir"
   trap - EXIT
 done
 (
   cd "$output_dir"
-  sha256sum route-xfer-v"$release_version"-linux-*.tar.gz > SHA256SUMS
+  sha256sum detfer-v"$release_version"-linux-*.tar.gz > SHA256SUMS
 )

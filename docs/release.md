@@ -1,30 +1,29 @@
 # Release and upgrade
 
-The first release publishes static Linux amd64 and arm64 binaries from a
-version tag in the private repository. CI runs the Go tests, race checks,
-vet, formatting check, and both builds. A tag publishes archives and
-`SHA256SUMS` in a private GitHub release.
+Version tags publish static Linux amd64 and arm64 binaries to
+[GitHub Releases](https://github.com/ybchaabane/route-xfer/releases) with a
+`SHA256SUMS` file. CI runs the Go tests, race checks, vet, formatting check, and
+both builds.
 
 Before tagging, run the [remote checklist](manual-testing.md) with disposable
-paths. Confirm completed jobs, matching independent hashes, exited process
-groups, and exact test-file cleanup. Also check the current tracked files,
-reachable Git history, and commit messages for private names, paths, keys, and
-tokens using a local policy kept outside the repository. Do not add private
-test configuration or policy patterns to Git.
+paths. Confirm completed jobs, matching independent hashes, and exact
+test-file cleanup.
 
 ## Install
 
-Download the archive for the controller's Linux architecture and `SHA256SUMS`
-from the private release. Verify the archive before extracting it:
+Download the archive for the controller's Linux architecture and the
+`SHA256SUMS` file from the same release. Use the exact archive filename you
+downloaded. This example uses the amd64 build of `v0.2.0`:
 
 ```bash
-sha256sum -c --ignore-missing SHA256SUMS
-tar -xzf route-xfer-v0.1.0-linux-amd64.tar.gz
-./route-xfer version
+archive=route-xfer-v0.2.0-linux-amd64.tar.gz
+grep -F "  $archive" SHA256SUMS | sha256sum -c - &&
+  tar -xzf "$archive" &&
+  ./route-xfer version
 ```
 
-Use `linux-arm64` instead on an arm64 controller. Keep your node and location
-configuration in `~/.config/route-xfer/config.toml`, outside the repository.
+Keep your node and location configuration in
+`~/.config/route-xfer/config.toml`.
 Mark each node that should appear in the combined jobs view with
 `executor = true`. Run `setup EXECUTOR --targets EXECUTOR,SOURCE --binary
 ./route-xfer` for a cross-node route, or `setup EXECUTOR --local-only --binary

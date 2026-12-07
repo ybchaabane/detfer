@@ -1,78 +1,67 @@
 # route-xfer
 
-`route-xfer` starts rsync transfers between configured remote filesystem locations.
-The destination node runs the worker. It pulls from a different source node over
-SSH or copies locally when both locations are on the same node. Bulk data does
-not pass through the controller. Arbitrary multi-hop routes are not supported.
+Run rsync transfers between machines you reach over SSH. The destination runs
+the copy, so you can close your terminal and check the job later. For a transfer
+between two machines, the destination pulls directly from the source. When both
+paths are on the same machine, it runs a local copy there.
 
-## Get started
+I started route-xfer a few months ago because I wanted to move files between
+machines without sending the data through my laptop or keeping a terminal open.
+I came back to it with a coding agent to polish the setup and terminal UI. If
+you do this kind of transfer often, you might find it useful too.
 
-Requires Go 1.26, OpenSSH and rsync on the remote nodes, `flock` on the executor,
-and a local SSH agent loaded with the identities needed for both hops. Define
-nodes and filesystem locations in `~/.config/route-xfer/config.toml` using
-[the configuration guide](docs/configuration.md). A cross-node executor needs
-`forward_agent = true`. Mark nodes for the combined jobs view with
-`executor = true`. `ROUTE_XFER_CONFIG` can point to another config file.
+## Quickstart
 
-Build a static binary so the remote install does not depend on the controller's
-glibc version:
+1. Download the Linux amd64 or arm64 binary from [GitHub Releases](https://github.com/ybchaabane/route-xfer/releases)
+   and [check the archive checksum](docs/release.md#install). To build from
+   source with Go 1.26 or newer, run `CGO_ENABLED=0 go build -o route-xfer .`.
+2. Copy the [example config](examples/config.toml) to
+   `~/.config/route-xfer/config.toml` and replace the SSH aliases and filesystem
+   roots with your own. The commands below use the example's node and location
+   names. See the [configuration guide](docs/configuration.md) for all options.
+3. Check that the SSH aliases work from your controller and that their verified
+   host keys are in `~/.ssh/known_hosts`. The destination needs Linux, rsync,
+   and `flock`. A cross-node copy also needs OpenSSH, rsync on the source, and
+   an SSH agent with the required identities. Enable `forward_agent` only on a
+   destination you trust with access to that agent.
 
-```bash
-build_dir=$(mktemp -d)
-CGO_ENABLED=0 go build -o "$build_dir/route-xfer" .
-```
-
-The source and destination SSH aliases must already work from the controller,
-and their host keys must be in the controller's `~/.ssh/known_hosts`. Setup
-installs the runtime and a tool-owned SSH configuration on the executor. It
-copies public key selectors and known host records; it never uploads private
-keys. Replace the example node names with those in your config:
-
-```bash
-"$build_dir/route-xfer" setup DEST_NODE --targets DEST_NODE,SOURCE_NODE --binary "$build_dir/route-xfer"
-"$build_dir/route-xfer" doctor DEST_NODE --targets DEST_NODE,SOURCE_NODE
-```
-
-For copies between two locations on one node, use `setup NODE --local-only`
-and `doctor NODE --local-only`; no second-hop SSH target is needed.
-
-Preview a copy, then submit it. A normal `cp` returns a job ID after startup;
-`--foreground` waits for a terminal state.
-Use `--verify` to compare SHA-256 hashes after the copy; this reads every
-copied regular file again on both remotes.
+From the directory containing the extracted or built binary, install the
+runtime on the destination and check the route:
 
 ```bash
-"$build_dir/route-xfer" plan SOURCE_LOCATION:path DEST_LOCATION:unique-destination
-"$build_dir/route-xfer" cp --dry-run SOURCE_LOCATION:path DEST_LOCATION:unique-destination
-"$build_dir/route-xfer" cp SOURCE_LOCATION:path DEST_LOCATION:unique-destination
-"$build_dir/route-xfer" cp --verify SOURCE_LOCATION:path DEST_LOCATION:another-unique-destination
-"$build_dir/route-xfer" jobs --executor DEST_NODE
-"$build_dir/route-xfer" status JOB_ID
-"$build_dir/route-xfer" logs JOB_ID --stream stderr
-"$build_dir/route-xfer" gc DEST_NODE --dry-run
-"$build_dir/route-xfer" prune DEST_NODE
+./route-xfer setup gamma --targets gamma,alpha --binary ./route-xfer
+./route-xfer doctor gamma --targets gamma,alpha
 ```
 
-Check the copy at the destination before removing any temporary test data.
-`COMPLETED` means rsync exited successfully. With `--verify`, it also means
-the source and destination manifests matched. See
-[transfer semantics](docs/transfers.md) for `--contents`,
-`--overwrite`, retry, and progress behavior.
+Replace `report.tar` with a file in the source location. Preview the transfer,
+then submit it to a new destination and check the job:
 
-Remote jobs are stored under `~/.local/state/route-xfer/jobs` on the executor.
+```bash
+./route-xfer cp --dry-run alpha-work:report.tar gamma-project:report.tar
+./route-xfer cp --verify alpha-work:report.tar gamma-project:report.tar
+./route-xfer jobs --executor gamma
+```
 
-## Current validation
+Use `./route-xfer tui --executor gamma` to browse jobs from the terminal.
+The copy command returns a job ID that you can pass to `status`, `logs`,
+`cancel`, or `retry`. With `--verify`, the worker reads the copied files again
+to compare SHA-256 hashes. Add `--foreground` to wait for the outcome.
 
-On 2026-11-11, `setup` and `doctor` passed for two executor/source pairs.
-The first pair passed detached file, directory, and `--contents` copies with
-SHA-256 verification. The second pair passed a copy into a project filesystem.
-A disposable 256 MiB job was cancelled after about 45 MB reached the destination,
-then retried to `COMPLETED`. A second 256 MiB job survived a deliberately killed
-worker and completed on retry after retaining a partial destination. Independent
-source and destination hashes matched, the job process groups exited, and all
-disposable files were removed. See the
-project roadmap for remaining limits.
+For two locations on the same node, run `setup NODE --local-only --binary
+./route-xfer` and `doctor NODE --local-only`. That route needs only the
+controller-to-executor SSH connection.
 
-Developers can use the [manual remote test guide](docs/manual-testing.md) with
-their own aliases and disposable destinations. `go test ./...` also runs a
-synthetic detached transfer without SSH hosts.
+## Documentation
+
+- [Configuration and SSH setup](docs/configuration.md)
+- [Transfer previews, overwrite rules, and recovery](docs/transfers.md)
+- [Install, upgrade, and rollback](docs/release.md)
+- [Manual SSH smoke tests](docs/manual-testing.md)
+
+The supported routes are same-node copies and direct pulls. The destination
+must be able to reach the source over SSH for a direct pull. Go tests include
+a synthetic detached transfer that runs without SSH hosts.
+
+## License
+
+[MIT](LICENSE)

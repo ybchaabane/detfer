@@ -1,6 +1,7 @@
 [nodes.gamma]
 ssh = "transfer.gamma"
 forward_agent = true
+executor = true
 
 [nodes.alpha]
 ssh = "alpha"

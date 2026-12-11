@@ -29,6 +29,7 @@ import (
 	"github.com/ybchaabane/detfer/internal/process"
 	"github.com/ybchaabane/detfer/internal/protocol"
 	"github.com/ybchaabane/detfer/internal/store"
+	"github.com/ybchaabane/detfer/internal/termtext"
 	"github.com/ybchaabane/detfer/internal/tui"
 	"github.com/ybchaabane/detfer/internal/worker"
 )
@@ -178,7 +179,10 @@ func emit(v any) {
 	}
 	fmt.Println(string(b))
 }
-func fatal(err error) { fmt.Fprintln(os.Stderr, "error:", err); os.Exit(1) }
+func fatal(err error) {
+	fmt.Fprintln(os.Stderr, "error:", termtext.ForFile(os.Stderr, err.Error()))
+	os.Exit(1)
+}
 
 func targetNodes(c config.Config, names string) ([]bootstrap.Target, error) {
 	if names == "" {
@@ -302,7 +306,7 @@ func runDoctor(args []string) {
 	}
 	c := loadConfig()
 	if err := localAgentCheck(); err != nil {
-		fmt.Fprintln(os.Stderr, "✗", err)
+		fmt.Fprintln(os.Stderr, "✗", termtext.ForFile(os.Stderr, err.Error()))
 		os.Exit(1)
 	}
 	executor, ok := c.Nodes[fs.Arg(0)]
@@ -324,7 +328,7 @@ func runDoctor(args []string) {
 	failures := (bootstrap.Service{Runner: process.OSRunner{}}).Doctor(context.Background(), executor, targets)
 	if len(failures) > 0 {
 		for _, failure := range failures {
-			fmt.Fprintln(os.Stderr, "✗", failure)
+			fmt.Fprintln(os.Stderr, "✗", termtext.ForFile(os.Stderr, failure.Error()))
 		}
 		os.Exit(1)
 	}
@@ -570,7 +574,7 @@ func printPreview(preview protocol.TransferPreview) {
 	}
 	printPreviewPage(protocol.PreviewPage{Changes: preview.Changes, NextOffset: preview.NextOffset})
 	if preview.Stderr != "" {
-		fmt.Fprintf(os.Stderr, "\n%s", preview.Stderr)
+		fmt.Fprintf(os.Stderr, "\n%s", termtext.ForFile(os.Stderr, preview.Stderr))
 	}
 }
 
@@ -609,7 +613,7 @@ func runJobs(args []string) {
 			fmt.Printf("%-28s %-16s %-16s %s → %s\n", job.ID, job.State, job.Executor, job.Route.Source.Location, job.Route.Destination.Location)
 		}
 		for _, failure := range result.Errors {
-			fmt.Fprintf(os.Stderr, "%s: %s\n", failure.Executor, failure.Error)
+			fmt.Fprintf(os.Stderr, "%s: %s\n", failure.Executor, termtext.ForFile(os.Stderr, failure.Error))
 		}
 	}
 	if len(result.Errors) > 0 {
@@ -808,14 +812,9 @@ func runLogs(args []string) {
 		emit(chunk)
 		return
 	}
-	fmt.Print(chunk.Data)
+	fmt.Print(termtext.ForFile(os.Stdout, chunk.Data))
 }
 
-/*
-func runFollow(args []string) { fs:=flag.NewFlagSet("follow",flag.ExitOnError);stream:=fs.String("stream","stdout","stdout or stderr");_=fs.Parse(flagsFirst(args,"--stream"));if fs.NArg()!=1{fatal(errors.New("follow requires JOB"))};c:=loadConfig();client,node:=clientForJob(c,fs.Arg(0));job:=store.Job{ID:fs.Arg(0)};var offset int64;for{response,err:=client.Call(context.Background(),node,protocol.Request{RequestID:fmt.Sprintf("%d",time.Now().UnixNano()),Method:"job.get",Params:map[string]string{"job_id":job.ID}});if err!=nil{fatal(err)};if err:=json.Unmarshal(response.Result,&job);err!=nil{fatal(err)};chunk:=readLog(client,node,job.ID,*stream,offset,64*1024);if chunk.Data!=""{fmt.Print(chunk.Data);offset=chunk.NextOffset};if terminal(job.State){break};time.Sleep(500*time.Millisecond}}
-
-func runJobAction(args []string,method string) {fs:=flag.NewFlagSet(method,flag.ExitOnError);jsonOut:=fs.Bool("json",false,"emit JSON");_=fs.Parse(flagsFirst(args));if fs.NArg()!=1{fatal(fmt.Errorf("%s requires JOB",method))};c:=loadConfig();client,node:=clientForJob(c,fs.Arg(0));response,err:=client.Call(context.Background(),node,protocol.Request{RequestID:fmt.Sprintf("%d",time.Now().UnixNano()),Method:method,Params:map[string]string{"job_id":fs.Arg(0)}});if err!=nil{fatal(err)};var job store.Job;if err:=json.Unmarshal(response.Result,&job);err!=nil{fatal(err)};if *jsonOut{emit(job);return};printJob(job)}
-*/
 func runFollow(args []string) {
 	fs := flag.NewFlagSet("follow", flag.ExitOnError)
 	stream := fs.String("stream", "stdout", "stdout or stderr")
@@ -837,7 +836,7 @@ func runFollow(args []string) {
 		}
 		chunk := readLog(client, node, job.ID, *stream, offset, 64*1024)
 		if chunk.Data != "" {
-			fmt.Print(chunk.Data)
+			fmt.Print(termtext.ForFile(os.Stdout, chunk.Data))
 			offset = chunk.NextOffset
 		}
 		if terminal(job.State) {
@@ -950,11 +949,12 @@ func printJob(job store.Job) {
 		fmt.Printf("verified: %d files, %d directories, %d symlinks (%s)\n", job.Verification.Files, job.Verification.Directories, job.Verification.Symlinks, job.Verification.Algorithm)
 	}
 	if job.Error != "" {
-		fmt.Printf("error: %s\n", job.Error)
+		fmt.Printf("error: %s\n", termtext.ForFile(os.Stdout, job.Error))
 	}
 }
 
 func remoteHome(ctx context.Context, node model.Node) (string, error) {
+	node.ForwardAgent = false
 	result, err := (process.OSRunner{}).Run(ctx, endpoint.Command(node, "printf", "%s", "$HOME"))
 	if err != nil {
 		return "", fmt.Errorf("connect to executor %q: %w", node.Name, err)
@@ -963,7 +963,7 @@ func remoteHome(ctx context.Context, node model.Node) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if !strings.HasPrefix(home, "/") || strings.ContainsAny(home, "\r\n;|&$`'\"") {
+	if !bootstrap.SafeRemotePath(home) {
 		return "", fmt.Errorf("remote home path is unsafe: %q", home)
 	}
 	return home, nil

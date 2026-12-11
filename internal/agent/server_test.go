@@ -343,3 +343,16 @@ func TestServeRejectsUnsupportedMethod(t *testing.T) {
 		t.Fatalf("unexpected response: %s", out.String())
 	}
 }
+
+func TestOnlySecondHopMethodsForwardAgent(t *testing.T) {
+	for _, method := range []string{"transfer.preview", "job.submit", "job.retry"} {
+		if !NeedsAgent(method) {
+			t.Fatalf("%s should forward the agent", method)
+		}
+	}
+	for _, method := range []string{"job.get", "job.list", "log.read", "job.cancel", "job.gc", "job.prune", "transfer.preview.page", "protocol.handshake"} {
+		if NeedsAgent(method) {
+			t.Fatalf("%s should not forward the agent", method)
+		}
+	}
+}

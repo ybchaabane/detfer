@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"github.com/ybchaabane/detfer/internal/model"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 )
@@ -94,7 +95,34 @@ func Load(path string) (Config, error) {
 	if err := s.Err(); err != nil {
 		return c, err
 	}
+	if err := c.validate(); err != nil {
+		return c, fmt.Errorf("%s: %w", path, err)
+	}
 	return c, nil
+}
+
+// Names and SSH aliases reach remote shell commands and ssh argv, so they are
+// limited to characters that cannot be read as options or shell syntax.
+var (
+	safeName  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]*$`)
+	safeAlias = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._@-]*$`)
+)
+
+func (c Config) validate() error {
+	for name, n := range c.Nodes {
+		if !safeName.MatchString(name) {
+			return fmt.Errorf("node name %q may contain only letters, digits, '_' and '-'", name)
+		}
+		if n.SSH != "" && !safeAlias.MatchString(n.SSH) {
+			return fmt.Errorf("node %s: ssh alias %q may contain only letters, digits, '.', '_', '@' and '-', and must not start with '-'", name, n.SSH)
+		}
+	}
+	for name := range c.Locations {
+		if !safeName.MatchString(name) {
+			return fmt.Errorf("location name %q may contain only letters, digits, '_' and '-'", name)
+		}
+	}
+	return nil
 }
 func value(s string) (any, error) {
 	if s == "true" || s == "false" {

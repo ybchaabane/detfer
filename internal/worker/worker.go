@@ -244,6 +244,22 @@ func ResolvePaths(spec protocol.TransferSpec) (string, string, error) {
 	if err != nil {
 		return "", "", fmt.Errorf("destination path: %w", err)
 	}
+	// The executor's filesystem is checked through symlinks, so a link
+	// planted under a shared root cannot redirect the copy outside it. The
+	// final source component may itself be a symlink because rsync copies it
+	// as a link unless --contents asks to follow it.
+	if err := containedIn(destinationRoot, destinationPath); err != nil {
+		return "", "", fmt.Errorf("destination path: %w", err)
+	}
+	if spec.Local {
+		checked := filepath.Dir(sourcePath)
+		if spec.Contents {
+			checked = sourcePath
+		}
+		if err := containedIn(sourceRoot, checked); err != nil {
+			return "", "", fmt.Errorf("source path: %w", err)
+		}
+	}
 	source := sourcePath
 	if p := strings.IndexByte(spec.Source, ':'); !spec.Local && p > 0 {
 		source = spec.Source[:p] + ":" + source
@@ -265,6 +281,22 @@ func ValidateLocalPaths(source, destination string) error {
 	}
 	if nestedLocalPath(source, destination) || nestedLocalPath(destination, source) {
 		return fmt.Errorf("local source and destination overlap")
+	}
+	return nil
+}
+
+func containedIn(root, value string) error {
+	canonicalRoot, err := canonicalLocalPath(root)
+	if err != nil {
+		return err
+	}
+	canonical, err := canonicalLocalPath(value)
+	if err != nil {
+		return err
+	}
+	rel, err := filepath.Rel(canonicalRoot, canonical)
+	if err != nil || !filepath.IsLocal(rel) && rel != "." {
+		return fmt.Errorf("%s resolves outside location root %s", value, root)
 	}
 	return nil
 }

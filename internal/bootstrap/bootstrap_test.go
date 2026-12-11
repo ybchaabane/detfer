@@ -67,3 +67,31 @@ func TestSetupValidatesInstalledRuntime(t *testing.T) {
 		t.Fatal("runtime activation was not protected by the install lock")
 	}
 }
+
+func TestSetupCreatesPrivateToolDirectories(t *testing.T) {
+	runner := &recordingRunner{}
+	binary := filepath.Join(t.TempDir(), "route-xfer")
+	if err := os.WriteFile(binary, []byte("test executable"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := (Service{Runner: runner, Version: "0.1.0", Binary: binary}).Setup(context.Background(), model.Node{SSH: "gamma"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, call := range runner.calls {
+		joined := strings.Join(call.Args, " ")
+		if strings.Contains(joined, "chmod 700") && strings.Contains(joined, "'--private' '/home/test/.local/libexec/route-xfer'") && strings.Contains(joined, "'--check'") && strings.Contains(joined, "'/home/test/.local'") {
+			return
+		}
+		if strings.Contains(joined, "mkdir -p /home") {
+			t.Fatalf("runtime directory created without permission checks: %s", joined)
+		}
+	}
+	t.Fatal("setup did not create private runtime directories")
+}
+
+func TestDoctorRejectsOptionLikeAlias(t *testing.T) {
+	failures := (Service{Runner: &recordingRunner{}}).Doctor(context.Background(), model.Node{SSH: "-oProxyCommand=x"}, nil)
+	if len(failures) != 1 || !strings.Contains(failures[0].Error(), "unsafe") {
+		t.Fatalf("failures = %v", failures)
+	}
+}

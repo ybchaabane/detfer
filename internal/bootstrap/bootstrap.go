@@ -22,6 +22,10 @@ const toolName = "route-xfer"
 
 var safePath = regexp.MustCompile(`^/[A-Za-z0-9._/+:-]+$`)
 
+// SafeRemotePath reports whether a remote path can be passed through a remote
+// shell without quoting.
+func SafeRemotePath(p string) bool { return safePath.MatchString(p) }
+
 type Service struct {
 	Runner  process.Runner
 	Version string
@@ -65,7 +69,7 @@ func (s Service) Setup(ctx context.Context, executor model.Node, targets []Targe
 		return fmt.Errorf("unsafe runtime version %q", s.Version)
 	}
 	versioned, current := install.Paths(home, identity, toolName)
-	if err := s.installAt(ctx, executor, versioned, current, hex.EncodeToString(digest[:])); err != nil {
+	if err := s.installAt(ctx, executor, home, versioned, current, hex.EncodeToString(digest[:])); err != nil {
 		return err
 	}
 	if len(targets) > 0 {
@@ -87,6 +91,14 @@ func (s Service) Doctor(ctx context.Context, executor model.Node, targets []Targ
 	var failures []error
 	if s.Runner == nil {
 		return []error{fmt.Errorf("bootstrap runner is required")}
+	}
+	if !safeAlias(executor.SSH) || (executor.Name != "" && !safeAlias(executor.Name)) {
+		return []error{fmt.Errorf("unsafe executor alias %q", executor.SSH)}
+	}
+	for _, target := range targets {
+		if !safeAlias(target.Node.Name) {
+			return []error{fmt.Errorf("unsafe target alias %q", target.Node.Name)}
+		}
 	}
 	if _, err := s.remotePlatform(ctx, executor); err != nil {
 		failures = append(failures, err)
@@ -164,13 +176,14 @@ func (s Service) remotePlatform(ctx context.Context, node model.Node) (string, e
 	return install.Platform(osName, arch)
 }
 
-func (s Service) installAt(ctx context.Context, node model.Node, versioned, current, digest string) error {
+func (s Service) installAt(ctx context.Context, node model.Node, home, versioned, current, digest string) error {
 	if !safePath.MatchString(versioned) || !safePath.MatchString(current) {
 		return fmt.Errorf("unsafe generated installation path")
 	}
 	tmp := fmt.Sprintf("%s.tmp.%d", versioned, time.Now().UnixNano())
 	link := fmt.Sprintf("%s.tmp.%d", current, time.Now().UnixNano())
-	if _, err := s.Runner.Run(ctx, endpoint.Command(node, "mkdir", "-p", filepath.Dir(versioned))); err != nil {
+	versions := filepath.Dir(filepath.Dir(versioned))
+	if err := s.prepareDirs(ctx, node, home, []string{filepath.Dir(versions), versions, filepath.Dir(versioned)}, []string{filepath.Dir(current)}); err != nil {
 		return fmt.Errorf("create runtime directory: %w", err)
 	}
 	if err := s.copy(ctx, s.Binary, node.SSH+":"+tmp); err != nil {
@@ -193,7 +206,7 @@ func (s Service) installAt(ctx context.Context, node model.Node, versioned, curr
 
 func (s Service) configureTargets(ctx context.Context, executor model.Node, home string, targets []Target) error {
 	managedDir := filepath.Join(home, ".config/route-xfer/ssh")
-	if _, err := s.Runner.Run(ctx, endpoint.Command(executor, "mkdir", "-p", filepath.Join(managedDir, "keys"))); err != nil {
+	if err := s.prepareDirs(ctx, executor, home, []string{filepath.Dir(managedDir), managedDir, filepath.Join(managedDir, "keys")}, nil); err != nil {
 		return fmt.Errorf("create managed SSH directory: %w", err)
 	}
 	hosts := make([]sshconfig.Host, 0, len(targets))
@@ -271,6 +284,61 @@ func (s Service) configureTargets(ctx context.Context, executor model.Node, home
 	return nil
 }
 
+// prepareDirsScript creates tool-owned directories as 0700 and refuses to use
+// any directory between them and $HOME that another user could rename entries
+// in. Otherwise a group member could swap the SSH config or runtime binary.
+const prepareDirsScript = `set -e
+umask 077
+uid=$(id -u)
+check() {
+  set -- "$1" $(ls -ldnL -- "$1")
+  if [ "$4" != "$uid" ]; then echo "$1 is not owned by uid $uid" >&2; exit 1; fi
+  case $2 in ?????w*|????????w*) echo "$1 is group- or world-writable" >&2; exit 1;; esac
+}
+mode=
+for arg do
+  case $arg in
+    --private|--shared|--check) mode=$arg ;;
+    *)
+      case $mode in
+        --private) mkdir -p -- "$arg"; chmod 700 -- "$arg" ;;
+        --shared) mkdir -p -- "$arg" ;;
+      esac
+      check "$arg" ;;
+  esac
+done`
+
+func (s Service) prepareDirs(ctx context.Context, node model.Node, home string, private, shared []string) error {
+	seen := map[string]bool{}
+	var ancestors []string
+	for _, dir := range append(append([]string{}, private...), shared...) {
+		if !safePath.MatchString(dir) || !strings.HasPrefix(dir, home+"/") {
+			return fmt.Errorf("unsafe tool directory %q", dir)
+		}
+		for parent := filepath.Dir(dir); ; parent = filepath.Dir(parent) {
+			if !seen[parent] {
+				seen[parent] = true
+				ancestors = append(ancestors, parent)
+			}
+			if parent == home || parent == "/" {
+				break
+			}
+		}
+	}
+	args := []string{"--shared"}
+	args = append(args, shared...)
+	args = append(args, "--private")
+	args = append(args, private...)
+	args = append(args, "--check")
+	args = append(args, ancestors...)
+	remote := []string{"sh", "-c", shellQuote(prepareDirsScript), "sh"}
+	for _, arg := range args {
+		remote = append(remote, shellQuote(arg))
+	}
+	_, err := s.Runner.Run(ctx, endpoint.Command(node, remote...))
+	return err
+}
+
 func (s Service) copy(ctx context.Context, local, remote string) error {
 	if local == "" || strings.HasPrefix(local, "-") {
 		return fmt.Errorf("unsafe local upload path %q", local)
@@ -278,5 +346,7 @@ func (s Service) copy(ctx context.Context, local, remote string) error {
 	_, err := s.Runner.Run(ctx, process.Command{Program: "scp", Args: []string{local, remote}})
 	return err
 }
-func safeAlias(s string) bool    { return s != "" && !strings.ContainsAny(s, " \t\r\n;|&$`'\"") }
+func safeAlias(s string) bool {
+	return s != "" && !strings.HasPrefix(s, "-") && !strings.ContainsAny(s, " \t\r\n;|&$`'\"")
+}
 func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", "'\\''") + "'" }

@@ -230,3 +230,38 @@ func TestProgressWriterHandlesCarriageReturnChunks(t *testing.T) {
 		t.Fatalf("log=%q err=%v", data, err)
 	}
 }
+
+func TestResolvePathsRejectsSymlinkEscape(t *testing.T) {
+	base := t.TempDir()
+	root := filepath.Join(base, "root")
+	outside := filepath.Join(base, "outside")
+	for _, dir := range []string{root, outside} {
+		if err := os.Mkdir(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(outside, filepath.Join(root, "link")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "file"), []byte("x"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	spec := func(sourcePath, destinationPath string) protocol.TransferSpec {
+		return protocol.TransferSpec{
+			Local: true, Source: filepath.Join(root, sourcePath), Destination: filepath.Join(root, destinationPath),
+			SourceRoot: root, SourcePath: sourcePath, DestinationRoot: root, DestinationPath: destinationPath,
+		}
+	}
+	if _, _, err := ResolvePaths(spec("file", "link/new")); err == nil {
+		t.Fatal("expected destination symlink escape to be rejected")
+	}
+	if _, _, err := ResolvePaths(spec("link/secret", "copy")); err == nil {
+		t.Fatal("expected source symlink escape to be rejected")
+	}
+	if _, _, err := ResolvePaths(spec("link", "copy")); err != nil {
+		t.Fatalf("a symlink source is copied as a link: %v", err)
+	}
+	if _, _, err := ResolvePaths(spec("file", "copy")); err != nil {
+		t.Fatal(err)
+	}
+}

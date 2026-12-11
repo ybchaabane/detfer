@@ -2,8 +2,8 @@ package sshconfig
 
 import (
 	"fmt"
+	"github.com/ybchaabane/detfer/internal/model"
 	"path/filepath"
-	"route-xfer/internal/model"
 	"strings"
 )
 

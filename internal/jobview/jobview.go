@@ -6,7 +6,7 @@ import (
 	"sync"
 	"time"
 
-	"route-xfer/internal/store"
+	"github.com/ybchaabane/detfer/internal/store"
 )
 
 type Failure struct {

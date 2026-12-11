@@ -17,20 +17,21 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	"route-xfer/internal/agent"
-	"route-xfer/internal/bootstrap"
-	"route-xfer/internal/bootstrap/sshconfig"
-	"route-xfer/internal/config"
-	"route-xfer/internal/endpoint"
-	"route-xfer/internal/jobview"
-	"route-xfer/internal/model"
-	"route-xfer/internal/pathenv"
-	"route-xfer/internal/planner"
-	"route-xfer/internal/process"
-	"route-xfer/internal/protocol"
-	"route-xfer/internal/store"
-	"route-xfer/internal/tui"
-	"route-xfer/internal/worker"
+	"github.com/ybchaabane/detfer/internal/agent"
+	"github.com/ybchaabane/detfer/internal/bootstrap"
+	"github.com/ybchaabane/detfer/internal/bootstrap/sshconfig"
+	"github.com/ybchaabane/detfer/internal/config"
+	"github.com/ybchaabane/detfer/internal/endpoint"
+	"github.com/ybchaabane/detfer/internal/jobview"
+	"github.com/ybchaabane/detfer/internal/model"
+	"github.com/ybchaabane/detfer/internal/pathenv"
+	"github.com/ybchaabane/detfer/internal/planner"
+	"github.com/ybchaabane/detfer/internal/process"
+	"github.com/ybchaabane/detfer/internal/protocol"
+	"github.com/ybchaabane/detfer/internal/store"
+	"github.com/ybchaabane/detfer/internal/termtext"
+	"github.com/ybchaabane/detfer/internal/tui"
+	"github.com/ybchaabane/detfer/internal/worker"
 )
 
 var version = "0.2.0-dev"
@@ -71,6 +72,8 @@ func main() {
 		return
 	}
 	switch os.Args[1] {
+	case "help", "-h", "--help":
+		usage()
 	case "version":
 		if len(os.Args) > 2 && os.Args[2] == "--json" {
 			emit(map[string]any{"version": version, "protocol_major": protocol.Major, "protocol_minor": protocol.Minor})
@@ -106,14 +109,43 @@ func main() {
 	case "tui":
 		runTUI(os.Args[2:])
 	default:
-		fmt.Fprintf(os.Stderr, "unknown command %q\n", os.Args[1])
-		usage()
+		fmt.Fprintf(os.Stderr, "unknown command %q\n\n%s", os.Args[1], usageText)
 		os.Exit(2)
 	}
 }
-func usage() {
-	fmt.Println("usage: detfer {version|endpoints|plan|setup|doctor|cp|jobs|tui|gc|prune|status|logs|follow|cancel|retry}")
-}
+
+const usageText = `detfer runs detached rsync transfers between SSH machines.
+
+Usage:
+  detfer COMMAND [options] [arguments]
+
+Setup:
+  setup EXECUTOR     install the runtime and SSH settings on an executor
+  doctor EXECUTOR    check that an executor and its routes are ready
+  endpoints          list configured nodes and locations
+
+Transfers:
+  plan SRC DST       show which node would run a transfer
+  cp SRC DST         preview (--dry-run) or submit a transfer
+  jobs               list jobs on executor nodes
+  status JOB         show a job's state and progress
+  logs JOB           print a job's log
+  follow JOB         stream a job's log until it finishes
+  cancel JOB         stop a running job
+  retry JOB          restart a failed, cancelled, or interrupted job
+  tui                browse and submit jobs in a terminal UI
+
+Maintenance:
+  gc EXECUTOR        find stale jobs and sockets (--dry-run to preview)
+  prune EXECUTOR     preview old records and runtimes (--apply to remove)
+  version            print the version
+
+SRC and DST are LOCATION:PATH using locations from the config file
+(~/.config/route-xfer/config.toml or $ROUTE_XFER_CONFIG).
+Run "detfer COMMAND -h" for a command's options.
+`
+
+func usage() { fmt.Print(usageText) }
 func configPath() string {
 	if p := os.Getenv("ROUTE_XFER_CONFIG"); p != "" {
 		return p
@@ -178,7 +210,10 @@ func emit(v any) {
 	}
 	fmt.Println(string(b))
 }
-func fatal(err error) { fmt.Fprintln(os.Stderr, "error:", err); os.Exit(1) }
+func fatal(err error) {
+	fmt.Fprintln(os.Stderr, "error:", termtext.ForFile(os.Stderr, err.Error()))
+	os.Exit(1)
+}
 
 func targetNodes(c config.Config, names string) ([]bootstrap.Target, error) {
 	if names == "" {
@@ -302,7 +337,7 @@ func runDoctor(args []string) {
 	}
 	c := loadConfig()
 	if err := localAgentCheck(); err != nil {
-		fmt.Fprintln(os.Stderr, "✗", err)
+		fmt.Fprintln(os.Stderr, "✗", termtext.ForFile(os.Stderr, err.Error()))
 		os.Exit(1)
 	}
 	executor, ok := c.Nodes[fs.Arg(0)]
@@ -324,7 +359,7 @@ func runDoctor(args []string) {
 	failures := (bootstrap.Service{Runner: process.OSRunner{}}).Doctor(context.Background(), executor, targets)
 	if len(failures) > 0 {
 		for _, failure := range failures {
-			fmt.Fprintln(os.Stderr, "✗", failure)
+			fmt.Fprintln(os.Stderr, "✗", termtext.ForFile(os.Stderr, failure.Error()))
 		}
 		os.Exit(1)
 	}
@@ -570,7 +605,7 @@ func printPreview(preview protocol.TransferPreview) {
 	}
 	printPreviewPage(protocol.PreviewPage{Changes: preview.Changes, NextOffset: preview.NextOffset})
 	if preview.Stderr != "" {
-		fmt.Fprintf(os.Stderr, "\n%s", preview.Stderr)
+		fmt.Fprintf(os.Stderr, "\n%s", termtext.ForFile(os.Stderr, preview.Stderr))
 	}
 }
 
@@ -609,7 +644,7 @@ func runJobs(args []string) {
 			fmt.Printf("%-28s %-16s %-16s %s → %s\n", job.ID, job.State, job.Executor, job.Route.Source.Location, job.Route.Destination.Location)
 		}
 		for _, failure := range result.Errors {
-			fmt.Fprintf(os.Stderr, "%s: %s\n", failure.Executor, failure.Error)
+			fmt.Fprintf(os.Stderr, "%s: %s\n", failure.Executor, termtext.ForFile(os.Stderr, failure.Error))
 		}
 	}
 	if len(result.Errors) > 0 {
@@ -808,14 +843,9 @@ func runLogs(args []string) {
 		emit(chunk)
 		return
 	}
-	fmt.Print(chunk.Data)
+	fmt.Print(termtext.ForFile(os.Stdout, chunk.Data))
 }
 
-/*
-func runFollow(args []string) { fs:=flag.NewFlagSet("follow",flag.ExitOnError);stream:=fs.String("stream","stdout","stdout or stderr");_=fs.Parse(flagsFirst(args,"--stream"));if fs.NArg()!=1{fatal(errors.New("follow requires JOB"))};c:=loadConfig();client,node:=clientForJob(c,fs.Arg(0));job:=store.Job{ID:fs.Arg(0)};var offset int64;for{response,err:=client.Call(context.Background(),node,protocol.Request{RequestID:fmt.Sprintf("%d",time.Now().UnixNano()),Method:"job.get",Params:map[string]string{"job_id":job.ID}});if err!=nil{fatal(err)};if err:=json.Unmarshal(response.Result,&job);err!=nil{fatal(err)};chunk:=readLog(client,node,job.ID,*stream,offset,64*1024);if chunk.Data!=""{fmt.Print(chunk.Data);offset=chunk.NextOffset};if terminal(job.State){break};time.Sleep(500*time.Millisecond}}
-
-func runJobAction(args []string,method string) {fs:=flag.NewFlagSet(method,flag.ExitOnError);jsonOut:=fs.Bool("json",false,"emit JSON");_=fs.Parse(flagsFirst(args));if fs.NArg()!=1{fatal(fmt.Errorf("%s requires JOB",method))};c:=loadConfig();client,node:=clientForJob(c,fs.Arg(0));response,err:=client.Call(context.Background(),node,protocol.Request{RequestID:fmt.Sprintf("%d",time.Now().UnixNano()),Method:method,Params:map[string]string{"job_id":fs.Arg(0)}});if err!=nil{fatal(err)};var job store.Job;if err:=json.Unmarshal(response.Result,&job);err!=nil{fatal(err)};if *jsonOut{emit(job);return};printJob(job)}
-*/
 func runFollow(args []string) {
 	fs := flag.NewFlagSet("follow", flag.ExitOnError)
 	stream := fs.String("stream", "stdout", "stdout or stderr")
@@ -837,7 +867,7 @@ func runFollow(args []string) {
 		}
 		chunk := readLog(client, node, job.ID, *stream, offset, 64*1024)
 		if chunk.Data != "" {
-			fmt.Print(chunk.Data)
+			fmt.Print(termtext.ForFile(os.Stdout, chunk.Data))
 			offset = chunk.NextOffset
 		}
 		if terminal(job.State) {
@@ -950,11 +980,12 @@ func printJob(job store.Job) {
 		fmt.Printf("verified: %d files, %d directories, %d symlinks (%s)\n", job.Verification.Files, job.Verification.Directories, job.Verification.Symlinks, job.Verification.Algorithm)
 	}
 	if job.Error != "" {
-		fmt.Printf("error: %s\n", job.Error)
+		fmt.Printf("error: %s\n", termtext.ForFile(os.Stdout, job.Error))
 	}
 }
 
 func remoteHome(ctx context.Context, node model.Node) (string, error) {
+	node.ForwardAgent = false
 	result, err := (process.OSRunner{}).Run(ctx, endpoint.Command(node, "printf", "%s", "$HOME"))
 	if err != nil {
 		return "", fmt.Errorf("connect to executor %q: %w", node.Name, err)
@@ -963,7 +994,7 @@ func remoteHome(ctx context.Context, node model.Node) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if !strings.HasPrefix(home, "/") || strings.ContainsAny(home, "\r\n;|&$`'\"") {
+	if !bootstrap.SafeRemotePath(home) {
 		return "", fmt.Errorf("remote home path is unsafe: %q", home)
 	}
 	return home, nil

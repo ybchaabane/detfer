@@ -10,7 +10,7 @@ import (
 	"syscall"
 	"time"
 
-	"route-xfer/internal/process"
+	"github.com/ybchaabane/detfer/internal/process"
 )
 
 // Session owns a foreground SSH master. Closing it waits for the child to exit.

@@ -37,6 +37,23 @@ host-key records for its targets in the controller's `~/.ssh/known_hosts`.
 Omitting `forward_agent` defaults to false and makes cross-node `plan` reject
 the route and `doctor` fail its second-hop checks.
 
+The agent is forwarded only for `setup`, `doctor`, previews, submissions and
+retries, and not while `status`, `logs`, `jobs` or the TUI poll a job. While it
+is forwarded, anyone with root on the executor can use every key in the agent.
+To limit that, load only the source key, or require confirmation or restrict
+where it can be used:
+
+```bash
+ssh-add -c ~/.ssh/id_ed25519_alpha    # confirm each use
+# Only usable to reach gamma, and from gamma to alpha (OpenSSH 8.9+ on both).
+ssh-add -h gamma -h 'gamma>alpha' ~/.ssh/id_ed25519_alpha
+```
+
+`-h` matches host names from `known_hosts`, not SSH aliases.
+
+Node and location names may contain letters, digits, `_` and `-`. SSH aliases
+may also contain `.` and `@`, and must not start with `-`.
+
 Filesystem roots may use environment variables provided by the machine where
 the transfer worker runs. This is useful on HPC systems that expose project
 and scratch filesystems through variables such as `PROJECT`, `WORK`, or

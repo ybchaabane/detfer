@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"route-xfer/internal/store"
+	"github.com/ybchaabane/detfer/internal/store"
 )
 
 // Exercises a detached job through separate CLI processes without live SSH hosts.

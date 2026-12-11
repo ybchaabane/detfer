@@ -1,0 +1,37 @@
+name: Renovate
+on:
+  schedule:
+    - cron: '17 1 * * 1'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/renovate.json5'
+      - '.github/workflows/renovate.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  renovate:
+    name: Run Renovate
+    runs-on: ubuntu-latest
+    env:
+      # Fine-grained personal access token for this repository; Renovate is
+      # skipped until the RENOVATE_TOKEN secret is set.
+      RENOVATE_TOKEN: ${{ secrets.RENOVATE_TOKEN }}
+    steps:
+      - name: Checkout repository
+        if: env.RENOVATE_TOKEN != ''
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Run self-hosted Renovate
+        if: env.RENOVATE_TOKEN != ''
+        uses: renovatebot/github-action@0f8f1d776438c9c3eac685549bef128e74fc332d # v48.0.2
+        with:
+          configurationFile: .github/renovate.json5
+          token: ${{ env.RENOVATE_TOKEN }}
+        env:
+          RENOVATE_REPOSITORIES: ${{ github.repository }}

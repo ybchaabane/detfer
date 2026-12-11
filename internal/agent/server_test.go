@@ -4,13 +4,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"github.com/ybchaabane/detfer/internal/process"
+	"github.com/ybchaabane/detfer/internal/protocol"
+	"github.com/ybchaabane/detfer/internal/store"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"route-xfer/internal/process"
-	"route-xfer/internal/protocol"
-	"route-xfer/internal/store"
 	"strings"
 	"syscall"
 	"testing"
@@ -341,5 +341,18 @@ func TestServeRejectsUnsupportedMethod(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), "unsupported RPC method") {
 		t.Fatalf("unexpected response: %s", out.String())
+	}
+}
+
+func TestOnlySecondHopMethodsForwardAgent(t *testing.T) {
+	for _, method := range []string{"transfer.preview", "job.submit", "job.retry"} {
+		if !NeedsAgent(method) {
+			t.Fatalf("%s should forward the agent", method)
+		}
+	}
+	for _, method := range []string{"job.get", "job.list", "log.read", "job.cancel", "job.gc", "job.prune", "transfer.preview.page", "protocol.handshake"} {
+		if NeedsAgent(method) {
+			t.Fatalf("%s should not forward the agent", method)
+		}
 	}
 }

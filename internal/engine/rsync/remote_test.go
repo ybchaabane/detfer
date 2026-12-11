@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"route-xfer/internal/process"
+	"github.com/ybchaabane/detfer/internal/process"
 )
 
 func TestRemotePullKeepsPathsOutOfSSHOption(t *testing.T) {

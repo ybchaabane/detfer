@@ -7,11 +7,11 @@ import (
 	"strings"
 	"time"
 
-	"route-xfer/internal/agent"
-	"route-xfer/internal/jobview"
-	"route-xfer/internal/model"
-	"route-xfer/internal/protocol"
-	"route-xfer/internal/store"
+	"github.com/ybchaabane/detfer/internal/agent"
+	"github.com/ybchaabane/detfer/internal/jobview"
+	"github.com/ybchaabane/detfer/internal/model"
+	"github.com/ybchaabane/detfer/internal/protocol"
+	"github.com/ybchaabane/detfer/internal/store"
 )
 
 type Backend interface {

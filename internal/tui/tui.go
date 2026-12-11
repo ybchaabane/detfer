@@ -6,12 +6,12 @@ import (
 	"sort"
 	"strings"
 	"time"
-	"unicode"
 	"unicode/utf8"
 
 	tea "github.com/charmbracelet/bubbletea"
-	"route-xfer/internal/protocol"
-	"route-xfer/internal/store"
+	"github.com/ybchaabane/detfer/internal/protocol"
+	"github.com/ybchaabane/detfer/internal/store"
+	"github.com/ybchaabane/detfer/internal/termtext"
 )
 
 type view string
@@ -507,22 +507,7 @@ func previewDiagnostic(raw string) string {
 	return safeTerminalText(raw)
 }
 
-func safeTerminalText(raw string) string {
-	var b strings.Builder
-	for _, r := range raw {
-		switch {
-		case r == '\r':
-			b.WriteByte('\n')
-		case r == '\n' || r == '\t':
-			b.WriteRune(r)
-		case unicode.IsControl(r):
-			fmt.Fprintf(&b, "\\x%02X", r)
-		default:
-			b.WriteRune(r)
-		}
-	}
-	return b.String()
-}
+func safeTerminalText(raw string) string { return termtext.Safe(raw) }
 
 func (m Model) scrollLimit() int {
 	content := m.wrapLines(m.logs)
@@ -718,7 +703,7 @@ func (m Model) View() string {
 			b.WriteString("\nenter: next/preview  tab: next  space: toggle  esc: cancel\n")
 		}
 		if m.err != nil {
-			b.WriteString("\nerror: " + m.err.Error() + "\n")
+			b.WriteString("\nerror: " + safeTerminalText(m.err.Error()) + "\n")
 		}
 		return m.wrapLines(b.String())
 	}
@@ -732,7 +717,7 @@ func (m Model) View() string {
 			b.WriteString("\nPrevious changes: PageUp")
 		}
 		if m.err != nil {
-			b.WriteString("\n" + fitLine("error: "+m.err.Error(), m.width))
+			b.WriteString("\n" + fitLine("error: "+safeTerminalText(m.err.Error()), m.width))
 		}
 		if m.loading {
 			b.WriteString("\nworking...")
@@ -753,7 +738,7 @@ func (m Model) View() string {
 		}
 		b.WriteString("\n\n↑/↓, PageUp/PageDown: scroll  esc/q: back\n")
 		if m.err != nil {
-			b.WriteString("\nerror: " + m.err.Error() + "\n")
+			b.WriteString("\nerror: " + safeTerminalText(m.err.Error()) + "\n")
 		}
 		return b.String()
 	}
@@ -801,7 +786,7 @@ func (m Model) View() string {
 		}
 	}
 	if m.err != nil {
-		b.WriteString("\n" + fitLine("error: "+m.err.Error(), m.width) + "\n")
+		b.WriteString("\n" + fitLine("error: "+safeTerminalText(m.err.Error()), m.width) + "\n")
 	}
 	b.WriteString("\n" + fitLine("↑/↓ PgUp/PgDn: select  enter/d: details  l: logs  n: new  f: filter", m.width) + "\n")
 	b.WriteString(fitLine("c: cancel  R: retry  r: refresh  q: quit", m.width) + "\n")

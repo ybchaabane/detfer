@@ -19,3 +19,20 @@ func TestLoadExecutorFlag(t *testing.T) {
 		t.Fatalf("nodes = %+v", c.Nodes)
 	}
 }
+
+func TestLoadRejectsUnsafeNamesAndAliases(t *testing.T) {
+	for _, body := range []string{
+		"[nodes.x;touch]\nssh = \"x\"\n",
+		"[nodes.x]\nssh = \"-oProxyCommand=touch\"\n",
+		"[nodes.x]\nssh = \"x y\"\n",
+		"[locations.a$b]\nnode = \"x\"\n",
+	} {
+		path := filepath.Join(t.TempDir(), "config.toml")
+		if err := os.WriteFile(path, []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Load(path); err == nil {
+			t.Fatalf("expected %q to be rejected", body)
+		}
+	}
+}

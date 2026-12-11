@@ -4,8 +4,8 @@ import (
 	"bufio"
 	"encoding/json"
 	"fmt"
+	"github.com/ybchaabane/detfer/internal/model"
 	"io"
-	"route-xfer/internal/model"
 )
 
 const (

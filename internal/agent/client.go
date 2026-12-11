@@ -4,10 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"route-xfer/internal/endpoint"
-	"route-xfer/internal/model"
-	"route-xfer/internal/process"
-	"route-xfer/internal/protocol"
+	"github.com/ybchaabane/detfer/internal/endpoint"
+	"github.com/ybchaabane/detfer/internal/model"
+	"github.com/ybchaabane/detfer/internal/process"
+	"github.com/ybchaabane/detfer/internal/protocol"
 )
 
 type Client struct {
@@ -27,6 +27,9 @@ func (c Client) Call(ctx context.Context, node model.Node, request protocol.Requ
 	if err != nil {
 		return protocol.Response{}, err
 	}
+	if !NeedsAgent(request.Method) {
+		node.ForwardAgent = false
+	}
 	command := endpoint.Command(node, c.AgentPath, "agent", "rpc", "--executor", node.Name)
 	command.Stdin = append(data, '\n')
 	result, err := c.Runner.Run(ctx, command)
@@ -41,4 +44,15 @@ func (c Client) Call(ctx context.Context, node model.Node, request protocol.Requ
 		return response, fmt.Errorf("remote agent: %s", response.Error)
 	}
 	return response, nil
+}
+
+// NeedsAgent reports whether an RPC method can open a second SSH hop from the
+// executor. Only these calls forward the controller's agent, so status polling
+// and log reads do not expose it on the executor for the whole transfer.
+func NeedsAgent(method string) bool {
+	switch method {
+	case "transfer.preview", "job.submit", "job.retry":
+		return true
+	}
+	return false
 }

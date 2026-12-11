@@ -15,27 +15,23 @@ permissions:
 jobs:
   renovate:
     name: Run Renovate
-    # Needs the APP_CLIENT_ID variable and APP_PRIVATE_KEY secret of a GitHub
-    # App with access to this repository; skipped until they are configured.
-    if: vars.APP_CLIENT_ID != ''
     runs-on: ubuntu-latest
+    env:
+      # Fine-grained personal access token for this repository; Renovate is
+      # skipped until the RENOVATE_TOKEN secret is set.
+      RENOVATE_TOKEN: ${{ secrets.RENOVATE_TOKEN }}
     steps:
       - name: Checkout repository
+        if: env.RENOVATE_TOKEN != ''
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Create app token
-        id: app-token
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        with:
-          client-id: ${{ vars.APP_CLIENT_ID }}
-          private-key: ${{ secrets.APP_PRIVATE_KEY }}
-
       - name: Run self-hosted Renovate
+        if: env.RENOVATE_TOKEN != ''
         uses: renovatebot/github-action@0f8f1d776438c9c3eac685549bef128e74fc332d # v48.0.2
         with:
           configurationFile: .github/renovate.json5
-          token: ${{ steps.app-token.outputs.token }}
+          token: ${{ env.RENOVATE_TOKEN }}
         env:
           RENOVATE_REPOSITORIES: ${{ github.repository }}

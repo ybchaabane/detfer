@@ -14,7 +14,9 @@ you do this kind of transfer often, you might find it useful too.
 
 1. Download the Linux amd64 or arm64 binary from [GitHub Releases](https://github.com/ybchaabane/detfer/releases)
    and [check the archive checksum](docs/release.md#install). To build from
-   source with Go 1.26 or newer, run `CGO_ENABLED=0 go build -o detfer .`.
+   source with Go 1.26 or newer, run
+   `CGO_ENABLED=0 go install github.com/ybchaabane/detfer@latest`, or
+   `CGO_ENABLED=0 go build -o detfer .` in a checkout.
 2. Copy the [example config](examples/config.toml) to
    `~/.config/route-xfer/config.toml` and replace the SSH aliases and filesystem
    roots with your own. The commands below use the example's node and location

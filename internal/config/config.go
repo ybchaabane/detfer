@@ -3,8 +3,8 @@ package config
 import (
 	"bufio"
 	"fmt"
+	"github.com/ybchaabane/detfer/internal/model"
 	"os"
-	"route-xfer/internal/model"
 	"strconv"
 	"strings"
 )

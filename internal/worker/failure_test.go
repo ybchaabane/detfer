@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"route-xfer/internal/protocol"
-	"route-xfer/internal/store"
+	"github.com/ybchaabane/detfer/internal/protocol"
+	"github.com/ybchaabane/detfer/internal/store"
 )
 
 func TestRealLocalPermissionFailureAndRecovery(t *testing.T) {

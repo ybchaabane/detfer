@@ -1,6 +1,6 @@
 package rsync
 
-import "route-xfer/internal/process"
+import "github.com/ybchaabane/detfer/internal/process"
 
 type Options struct {
 	DryRun      bool

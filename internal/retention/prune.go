@@ -9,7 +9,7 @@ import (
 	"syscall"
 	"time"
 
-	"route-xfer/internal/store"
+	"github.com/ybchaabane/detfer/internal/store"
 )
 
 const Age = 30 * 24 * time.Hour

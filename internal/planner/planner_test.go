@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	"route-xfer/internal/config"
-	"route-xfer/internal/model"
+	"github.com/ybchaabane/detfer/internal/config"
+	"github.com/ybchaabane/detfer/internal/model"
 )
 
 func TestPlanSelectsDestinationExecutor(t *testing.T) {

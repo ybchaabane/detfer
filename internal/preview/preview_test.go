@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"route-xfer/internal/engine/rsync"
-	"route-xfer/internal/process"
-	"route-xfer/internal/protocol"
+	"github.com/ybchaabane/detfer/internal/engine/rsync"
+	"github.com/ybchaabane/detfer/internal/process"
+	"github.com/ybchaabane/detfer/internal/protocol"
 )
 
 func TestBoundedWriterDrainsWithoutExceedingBudget(t *testing.T) {

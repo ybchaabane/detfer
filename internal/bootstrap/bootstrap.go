@@ -11,11 +11,11 @@ import (
 	"strings"
 	"time"
 
-	"route-xfer/internal/bootstrap/install"
-	"route-xfer/internal/bootstrap/sshconfig"
-	"route-xfer/internal/endpoint"
-	"route-xfer/internal/model"
-	"route-xfer/internal/process"
+	"github.com/ybchaabane/detfer/internal/bootstrap/install"
+	"github.com/ybchaabane/detfer/internal/bootstrap/sshconfig"
+	"github.com/ybchaabane/detfer/internal/endpoint"
+	"github.com/ybchaabane/detfer/internal/model"
+	"github.com/ybchaabane/detfer/internal/process"
 )
 
 const toolName = "route-xfer"

@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"route-xfer/internal/store"
+	"github.com/ybchaabane/detfer/internal/store"
 )
 
 func TestCollectKeepsReachableJobsAndReportsFailures(t *testing.T) {

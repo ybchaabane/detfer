@@ -11,12 +11,12 @@ import (
 	"syscall"
 	"time"
 
-	"route-xfer/internal/engine/rsync"
-	"route-xfer/internal/pathenv"
-	"route-xfer/internal/process"
-	"route-xfer/internal/protocol"
-	"route-xfer/internal/store"
-	"route-xfer/internal/verify"
+	"github.com/ybchaabane/detfer/internal/engine/rsync"
+	"github.com/ybchaabane/detfer/internal/pathenv"
+	"github.com/ybchaabane/detfer/internal/process"
+	"github.com/ybchaabane/detfer/internal/protocol"
+	"github.com/ybchaabane/detfer/internal/store"
+	"github.com/ybchaabane/detfer/internal/verify"
 )
 
 type Service struct{ Store *store.FileStore }

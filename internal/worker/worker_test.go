@@ -2,12 +2,12 @@ package worker
 
 import (
 	"context"
+	"github.com/ybchaabane/detfer/internal/model"
+	"github.com/ybchaabane/detfer/internal/protocol"
+	"github.com/ybchaabane/detfer/internal/store"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"route-xfer/internal/model"
-	"route-xfer/internal/protocol"
-	"route-xfer/internal/store"
 	"testing"
 	"time"
 )

@@ -12,7 +12,7 @@ import (
 	"sort"
 	"strings"
 
-	"route-xfer/internal/process"
+	"github.com/ybchaabane/detfer/internal/process"
 )
 
 type Entry struct {

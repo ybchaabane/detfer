@@ -9,9 +9,9 @@ import (
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
-	"route-xfer/internal/model"
-	"route-xfer/internal/protocol"
-	"route-xfer/internal/store"
+	"github.com/ybchaabane/detfer/internal/model"
+	"github.com/ybchaabane/detfer/internal/protocol"
+	"github.com/ybchaabane/detfer/internal/store"
 )
 
 type actionBackend struct {

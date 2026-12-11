@@ -19,8 +19,8 @@ import (
 	"sync"
 	"time"
 
-	"route-xfer/internal/process"
-	"route-xfer/internal/protocol"
+	"github.com/ybchaabane/detfer/internal/process"
+	"github.com/ybchaabane/detfer/internal/protocol"
 )
 
 const (

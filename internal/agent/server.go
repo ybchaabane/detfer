@@ -12,13 +12,13 @@ import (
 	"strings"
 	"syscall"
 
-	"route-xfer/internal/engine/rsync"
-	"route-xfer/internal/preview"
-	"route-xfer/internal/process"
-	"route-xfer/internal/protocol"
-	"route-xfer/internal/retention"
-	"route-xfer/internal/store"
-	"route-xfer/internal/worker"
+	"github.com/ybchaabane/detfer/internal/engine/rsync"
+	"github.com/ybchaabane/detfer/internal/preview"
+	"github.com/ybchaabane/detfer/internal/process"
+	"github.com/ybchaabane/detfer/internal/protocol"
+	"github.com/ybchaabane/detfer/internal/retention"
+	"github.com/ybchaabane/detfer/internal/store"
+	"github.com/ybchaabane/detfer/internal/worker"
 	"time"
 )
 

@@ -2,8 +2,8 @@ package endpoint
 
 import (
 	"context"
-	"route-xfer/internal/model"
-	"route-xfer/internal/process"
+	"github.com/ybchaabane/detfer/internal/model"
+	"github.com/ybchaabane/detfer/internal/process"
 	"testing"
 )
 

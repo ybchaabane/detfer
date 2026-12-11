@@ -4,10 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"route-xfer/internal/endpoint"
-	"route-xfer/internal/model"
-	"route-xfer/internal/process"
-	"route-xfer/internal/protocol"
+	"github.com/ybchaabane/detfer/internal/endpoint"
+	"github.com/ybchaabane/detfer/internal/model"
+	"github.com/ybchaabane/detfer/internal/process"
+	"github.com/ybchaabane/detfer/internal/protocol"
 )
 
 type Client struct {

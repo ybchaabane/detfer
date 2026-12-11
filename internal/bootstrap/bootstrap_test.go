@@ -2,10 +2,10 @@ package bootstrap
 
 import (
 	"context"
+	"github.com/ybchaabane/detfer/internal/model"
+	"github.com/ybchaabane/detfer/internal/process"
 	"os"
 	"path/filepath"
-	"route-xfer/internal/model"
-	"route-xfer/internal/process"
 	"strings"
 	"testing"
 )

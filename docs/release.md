@@ -13,10 +13,10 @@ test-file cleanup.
 
 Download the archive for the controller's Linux architecture and the
 `SHA256SUMS` file from the same release. Use the exact archive filename you
-downloaded. This example uses the amd64 build of `v0.2.0`:
+downloaded. This example uses the amd64 build of `v0.2.1`:
 
 ```bash
-archive=detfer-v0.2.0-linux-amd64.tar.gz
+archive=detfer-v0.2.1-linux-amd64.tar.gz
 grep -F "  $archive" SHA256SUMS | sha256sum -c - &&
   tar -xzf "$archive" &&
   ./detfer version

@@ -5,6 +5,9 @@
     'config:best-practices',
   ],
   labels: ['dependencies'],
+  // Self-hosted runs with a personal access token cannot discover a bot
+  // identity, so name one instead of Mend's shared default address.
+  gitAuthor: 'Renovate Bot <29139614+renovate[bot]@users.noreply.github.com>',
   // Keep go.sum and indirect requirements consistent after module updates.
   postUpdateOptions: ['gomodTidy'],
   packageRules: [

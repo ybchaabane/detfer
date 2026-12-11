@@ -72,6 +72,8 @@ func main() {
 		return
 	}
 	switch os.Args[1] {
+	case "help", "-h", "--help":
+		usage()
 	case "version":
 		if len(os.Args) > 2 && os.Args[2] == "--json" {
 			emit(map[string]any{"version": version, "protocol_major": protocol.Major, "protocol_minor": protocol.Minor})
@@ -107,14 +109,43 @@ func main() {
 	case "tui":
 		runTUI(os.Args[2:])
 	default:
-		fmt.Fprintf(os.Stderr, "unknown command %q\n", os.Args[1])
-		usage()
+		fmt.Fprintf(os.Stderr, "unknown command %q\n\n%s", os.Args[1], usageText)
 		os.Exit(2)
 	}
 }
-func usage() {
-	fmt.Println("usage: detfer {version|endpoints|plan|setup|doctor|cp|jobs|tui|gc|prune|status|logs|follow|cancel|retry}")
-}
+
+const usageText = `detfer runs detached rsync transfers between SSH machines.
+
+Usage:
+  detfer COMMAND [options] [arguments]
+
+Setup:
+  setup EXECUTOR     install the runtime and SSH settings on an executor
+  doctor EXECUTOR    check that an executor and its routes are ready
+  endpoints          list configured nodes and locations
+
+Transfers:
+  plan SRC DST       show which node would run a transfer
+  cp SRC DST         preview (--dry-run) or submit a transfer
+  jobs               list jobs on executor nodes
+  status JOB         show a job's state and progress
+  logs JOB           print a job's log
+  follow JOB         stream a job's log until it finishes
+  cancel JOB         stop a running job
+  retry JOB          restart a failed, cancelled, or interrupted job
+  tui                browse and submit jobs in a terminal UI
+
+Maintenance:
+  gc EXECUTOR        find stale jobs and sockets (--dry-run to preview)
+  prune EXECUTOR     preview old records and runtimes (--apply to remove)
+  version            print the version
+
+SRC and DST are LOCATION:PATH using locations from the config file
+(~/.config/route-xfer/config.toml or $ROUTE_XFER_CONFIG).
+Run "detfer COMMAND -h" for a command's options.
+`
+
+func usage() { fmt.Print(usageText) }
 func configPath() string {
 	if p := os.Getenv("ROUTE_XFER_CONFIG"); p != "" {
 		return p

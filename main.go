@@ -227,7 +227,11 @@ func runEndpoints(args []string) {
 		return
 	}
 	for name, n := range c.Nodes {
-		fmt.Printf("node %-16s ssh=%s forward-agent=%t\n", name, n.SSH, n.ForwardAgent)
+		fmt.Printf("node %-16s ssh=%s forward-agent=%t", name, n.SSH, n.ForwardAgent)
+		if n.ProxyJump != "" {
+			fmt.Printf(" proxy-jump=%s", n.ProxyJump)
+		}
+		fmt.Println()
 	}
 	for name, l := range c.Locations {
 		fmt.Printf("location %-12s type=%s", name, l.Type)
@@ -271,36 +275,79 @@ func targetNodes(c config.Config, names string) ([]bootstrap.Target, error) {
 		return nil, errors.New("--targets is required")
 	}
 	runner := process.OSRunner{}
+	order, requested, err := targetOrder(c, names)
+	if err != nil {
+		return nil, err
+	}
 	var targets []bootstrap.Target
-	for _, name := range strings.Split(names, ",") {
-		name = strings.TrimSpace(name)
-		node, ok := c.Nodes[name]
-		if !ok {
-			return nil, fmt.Errorf("unknown target node %q", name)
-		}
-		resolved, err := endpoint.Resolve(context.Background(), runner, node.SSH)
+	for _, name := range order {
+		target, err := resolveTarget(c, runner, name)
 		if err != nil {
 			return nil, err
 		}
-		key := node.PublicKey
-		if key == "" {
-			key = resolved.Identity + ".pub"
-		}
-		key, err = sshconfig.ExpandUserPath(key)
-		if err != nil {
-			return nil, fmt.Errorf("expand %s public key: %w", name, err)
-		}
-		if _, err := os.Stat(key); err != nil {
-			return nil, fmt.Errorf("public key for %s not found at %q: %w", name, key, err)
-		}
-		knownHosts, err := controllerKnownHosts(runner, resolved)
-		if err != nil {
-			return nil, fmt.Errorf("known host keys for %s: %w", name, err)
-		}
-		node.PublicKey = key
-		targets = append(targets, bootstrap.Target{Node: node, Config: resolved, KnownHosts: knownHosts})
+		target.HopOnly = !requested[name]
+		targets = append(targets, target)
 	}
 	return targets, nil
+}
+
+func targetOrder(c config.Config, names string) ([]string, map[string]bool, error) {
+	requested := map[string]bool{}
+	var order []string
+	for _, name := range strings.Split(names, ",") {
+		name = strings.TrimSpace(name)
+		if name == "" {
+			return nil, nil, errors.New("empty target node")
+		}
+		if _, ok := c.Nodes[name]; !ok {
+			return nil, nil, fmt.Errorf("unknown target node %q", name)
+		}
+		if !requested[name] {
+			requested[name] = true
+			order = append(order, name)
+		}
+	}
+	listed := map[string]bool{}
+	for name := range requested {
+		listed[name] = true
+	}
+	for _, name := range append([]string{}, order...) {
+		for hop := c.Nodes[name].ProxyJump; hop != ""; hop = c.Nodes[hop].ProxyJump {
+			if !requested[hop] {
+				requested[hop] = true
+				order = append(order, hop)
+			}
+		}
+	}
+	return order, listed, nil
+}
+
+func resolveTarget(c config.Config, runner process.Runner, name string) (bootstrap.Target, error) {
+	node, ok := c.Nodes[name]
+	if !ok {
+		return bootstrap.Target{}, fmt.Errorf("unknown target node %q", name)
+	}
+	resolved, err := endpoint.Resolve(context.Background(), runner, node.SSH)
+	if err != nil {
+		return bootstrap.Target{}, err
+	}
+	key := node.PublicKey
+	if key == "" {
+		key = resolved.Identity + ".pub"
+	}
+	key, err = sshconfig.ExpandUserPath(key)
+	if err != nil {
+		return bootstrap.Target{}, fmt.Errorf("expand %s public key: %w", name, err)
+	}
+	if _, err := os.Stat(key); err != nil {
+		return bootstrap.Target{}, fmt.Errorf("public key for %s not found at %q: %w", name, key, err)
+	}
+	knownHosts, err := controllerKnownHosts(runner, resolved)
+	if err != nil {
+		return bootstrap.Target{}, fmt.Errorf("known host keys for %s: %w", name, err)
+	}
+	node.PublicKey = key
+	return bootstrap.Target{Node: node, Config: resolved, KnownHosts: knownHosts}, nil
 }
 
 func controllerKnownHosts(runner process.Runner, resolved endpoint.SSHConfig) ([]byte, error) {

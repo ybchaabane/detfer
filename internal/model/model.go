@@ -8,9 +8,9 @@ const (
 )
 
 type Node struct {
-	Name, SSH, PublicKey string
-	ForwardAgent         bool
-	Executor             bool
+	Name, SSH, PublicKey, ProxyJump string
+	ForwardAgent                    bool
+	Executor                        bool
 }
 type Location struct {
 	Name               string

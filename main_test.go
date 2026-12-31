@@ -116,6 +116,24 @@ func TestConfigInitWritesStarterFile(t *testing.T) {
 	}
 }
 
+func TestTargetOrderAddsProxyJumpHops(t *testing.T) {
+	c := config.Config{Nodes: map[string]model.Node{
+		"gamma": {Name: "gamma", SSH: "gamma"},
+		"alpha": {Name: "alpha", SSH: "alpha", ProxyJump: "jump"},
+		"jump":  {Name: "jump", SSH: "jump"},
+	}}
+	order, listed, err := targetOrder(c, "gamma,alpha")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(order) != 3 || order[0] != "gamma" || order[1] != "alpha" || order[2] != "jump" {
+		t.Fatalf("order = %v", order)
+	}
+	if !listed["gamma"] || !listed["alpha"] || listed["jump"] {
+		t.Fatalf("listed = %v", listed)
+	}
+}
+
 func TestConfiguredExecutorsIncludesLocalOnlyNodes(t *testing.T) {
 	c := config.Config{Nodes: map[string]model.Node{"source": {Name: "source"}, "local": {Name: "local", Executor: true}, "remote": {Name: "remote", Executor: true, ForwardAgent: true}}}
 	names := configuredExecutors(c)

@@ -26,6 +26,16 @@ func TestRenderIncludesAllTargets(t *testing.T) {
 	}
 }
 
+func TestRenderWritesProxyJump(t *testing.T) {
+	got, err := Render([]Host{{Alias: "alpha", HostName: "alpha-login.example", PublicKey: "alpha.pub", ProxyJump: "jump"}}, "/home/u/.config/detfer/ssh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(got, "ProxyJump jump\n") {
+		t.Fatalf("ProxyJump missing: %s", got)
+	}
+}
+
 func TestRenderUsesToolOwnedKnownHosts(t *testing.T) {
 	got, err := Render([]Host{{Alias: "alpha", HostName: "alpha-login.example", PublicKey: "alpha.pub", KnownHosts: "/home/u/.config/detfer/ssh/known_hosts"}}, "/home/u/.config/detfer/ssh")
 	if err != nil {

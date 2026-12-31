@@ -37,6 +37,7 @@ type Target struct {
 	Node       model.Node
 	Config     endpoint.SSHConfig
 	KnownHosts []byte
+	HopOnly    bool
 }
 
 func (s Service) Setup(ctx context.Context, executor model.Node, targets []Target) error {
@@ -149,6 +150,9 @@ func (s Service) Doctor(ctx context.Context, executor model.Node, targets []Targ
 		}
 		if _, err := s.Runner.Run(ctx, endpoint.Command(executor, "ssh", "-T", "-F", managed, "-o", "BatchMode=yes", target.Node.Name, "true")); err != nil {
 			failures = append(failures, fmt.Errorf("%s second-hop authentication: %w", target.Node.Name, err))
+			continue
+		}
+		if target.HopOnly {
 			continue
 		}
 		for _, tool := range [][]string{{"rsync", "--version"}, {"sha256sum", "--version"}, {"find", "--version"}, {"readlink", "--version"}, {"printenv", "PATH"}} {

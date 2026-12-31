@@ -85,6 +85,38 @@ func TestLoadRejectsUnsupportedTOML(t *testing.T) {
 	}
 }
 
+func TestLoadProxyJump(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.toml")
+	body := "[nodes.jump]\nssh = \"jump\"\n\n[nodes.source]\nssh = \"source\"\nproxy_jump = \"jump\"\n"
+	if err := os.WriteFile(path, []byte(body), 0600); err != nil {
+		t.Fatal(err)
+	}
+	c, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Nodes["source"].ProxyJump != "jump" {
+		t.Fatalf("proxy_jump = %q", c.Nodes["source"].ProxyJump)
+	}
+}
+
+func TestLoadRejectsInvalidProxyJump(t *testing.T) {
+	for _, body := range []string{
+		"[nodes.source]\nssh = \"source\"\nproxy_jump = \"missing\"\n",
+		"[nodes.source]\nssh = \"source\"\nproxy_jump = \"source\"\n",
+		"[nodes.jump]\nssh = \"jump\"\nproxy_jump = \"source\"\n\n[nodes.source]\nssh = \"source\"\nproxy_jump = \"jump\"\n",
+		"[nodes.source]\nssh = \"source\"\nproxy_jump = \"jump host\"\n",
+	} {
+		path := filepath.Join(t.TempDir(), "config.toml")
+		if err := os.WriteFile(path, []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Load(path); err == nil {
+			t.Fatalf("expected %q to be rejected", body)
+		}
+	}
+}
+
 func TestLoadKeepsHashInsideQuotedRoot(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.toml")
 	body := "[nodes.gamma]\nssh = \"gamma\"\n\n[locations.work]\ntype = \"filesystem\"\nnode = \"gamma\"\nroot = \"/data/set#1\"\n"

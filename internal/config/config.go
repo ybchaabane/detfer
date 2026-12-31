@@ -78,6 +78,12 @@ func Load(path string) (Config, error) {
 					return c, fmt.Errorf("%s:%d: executor must be boolean", path, lineNo)
 				}
 				n.Executor = flag
+			case "proxy_jump":
+				text, err := asString(path, lineNo, key, parsed)
+				if err != nil {
+					return c, err
+				}
+				n.ProxyJump = text
 			default:
 				return c, fmt.Errorf("%s:%d: unknown node key %q", path, lineNo, key)
 			}
@@ -140,6 +146,26 @@ func (c Config) validate() error {
 		}
 		if !safeAlias.MatchString(n.SSH) {
 			return fmt.Errorf("node %s: ssh alias %q may contain only letters, digits, '.', '_', '@' and '-', and must not start with '-'", name, n.SSH)
+		}
+		if n.ProxyJump != "" {
+			if !safeName.MatchString(n.ProxyJump) {
+				return fmt.Errorf("node %s: proxy_jump %q may contain only letters, digits, '_' and '-'", name, n.ProxyJump)
+			}
+			if n.ProxyJump == name {
+				return fmt.Errorf("node %s: proxy_jump cannot name the same node", name)
+			}
+			if _, ok := c.Nodes[n.ProxyJump]; !ok {
+				return fmt.Errorf("node %s: unknown proxy_jump node %q", name, n.ProxyJump)
+			}
+		}
+	}
+	for name := range c.Nodes {
+		seen := map[string]bool{}
+		for hop := c.Nodes[name].ProxyJump; hop != ""; hop = c.Nodes[hop].ProxyJump {
+			if seen[hop] || hop == name {
+				return fmt.Errorf("node %s: proxy_jump cycle", name)
+			}
+			seen[hop] = true
 		}
 	}
 	for name, location := range c.Locations {

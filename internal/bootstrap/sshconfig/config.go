@@ -7,7 +7,9 @@ import (
 	"strings"
 )
 
-type Host struct{ Alias, HostName, User, Port, PublicKey, KnownHosts string }
+type Host struct {
+	Alias, HostName, User, Port, PublicKey, KnownHosts, ProxyJump string
+}
 
 // Render creates only tool-owned host entries, never the full controller config.
 func Render(hosts []Host, remoteConfigDir string) (string, error) {
@@ -15,6 +17,9 @@ func Render(hosts []Host, remoteConfigDir string) (string, error) {
 	for _, h := range hosts {
 		if h.Alias == "" || h.HostName == "" || h.PublicKey == "" {
 			return "", fmt.Errorf("host alias, hostname, and public key are required")
+		}
+		if h.ProxyJump != "" && (h.ProxyJump == h.Alias || strings.ContainsAny(h.ProxyJump, " \t\n")) {
+			return "", fmt.Errorf("invalid ProxyJump %q for host %s", h.ProxyJump, h.Alias)
 		}
 		b.WriteString("Host ")
 		b.WriteString(h.Alias)
@@ -42,10 +47,15 @@ func Render(hosts []Host, remoteConfigDir string) (string, error) {
 			b.WriteString(h.KnownHosts)
 			b.WriteByte('\n')
 		}
+		if h.ProxyJump != "" {
+			b.WriteString("    ProxyJump ")
+			b.WriteString(h.ProxyJump)
+			b.WriteByte('\n')
+		}
 		b.WriteByte('\n')
 	}
 	return b.String(), nil
 }
 func FromNode(n model.Node, hostName, user, port string) Host {
-	return Host{Alias: n.Name, HostName: hostName, User: user, Port: port, PublicKey: n.PublicKey}
+	return Host{Alias: n.Name, HostName: hostName, User: user, Port: port, PublicKey: n.PublicKey, ProxyJump: n.ProxyJump}
 }

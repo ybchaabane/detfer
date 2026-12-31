@@ -157,7 +157,13 @@ func ResolveTransfer(ctx context.Context, runner process.Runner, spec protocol.T
 	if err != nil {
 		return "", "", err
 	}
-	if !spec.Local && spec.SourceRoot != "" {
+	if spec.Push && spec.DestinationRoot != "" {
+		destination, err = ResolveRemoteDestination(ctx, runner, spec)
+		if err != nil {
+			return "", "", err
+		}
+	}
+	if !spec.Local && !spec.Push && spec.SourceRoot != "" {
 		source, err = ResolveRemoteSource(ctx, runner, spec)
 		if err != nil {
 			return "", "", err
@@ -167,7 +173,7 @@ func ResolveTransfer(ctx context.Context, runner process.Runner, spec protocol.T
 }
 
 func recheckSource(ctx context.Context, spec protocol.TransferSpec, source string) error {
-	if spec.Local {
+	if spec.Local || spec.Push {
 		resolved, _, err := ResolvePaths(spec)
 		if err != nil {
 			return err
@@ -231,6 +237,91 @@ func ResolveRemoteSource(ctx context.Context, runner process.Runner, spec protoc
 		return "", fmt.Errorf("source host %s returned an invalid path", alias)
 	}
 	return alias + ":" + resolved, nil
+}
+
+func ResolveRemoteDestination(ctx context.Context, runner process.Runner, spec protocol.TransferSpec) (string, error) {
+	if !spec.Push || spec.DestinationRoot == "" {
+		return "", fmt.Errorf("remote destination resolution requires a push destination root")
+	}
+	colon := strings.IndexByte(spec.Destination, ':')
+	if colon <= 0 {
+		return "", fmt.Errorf("remote destination must include a host alias")
+	}
+	if spec.ManagedConfig == "" {
+		return "", fmt.Errorf("remote destination resolution requires managed_config")
+	}
+	if runner == nil {
+		runner = process.OSRunner{}
+	}
+	alias := spec.Destination[:colon]
+	command := process.Command{
+		Program: "ssh",
+		Args: []string{
+			"-T", "-F", spec.ManagedConfig, "-o", "BatchMode=yes",
+			alias, "sh", "-s", "--",
+			shellQuote(spec.DestinationRoot), shellQuote(spec.DestinationPath), shellQuote("1"),
+		},
+		Stdin: []byte(remoteSourceScript),
+	}
+	result, err := runner.Run(ctx, command)
+	if err != nil {
+		detail := strings.TrimSpace(string(result.Stderr))
+		if detail == "" {
+			return "", fmt.Errorf("resolve destination path on %s: %w", alias, err)
+		}
+		return "", fmt.Errorf("resolve destination path on %s: %s", alias, detail)
+	}
+	resolved := strings.TrimSpace(string(result.Stdout))
+	if resolved == "" || !strings.HasPrefix(resolved, "/") || strings.ContainsAny(resolved, "\n\r") {
+		return "", fmt.Errorf("destination host %s returned an invalid path", alias)
+	}
+	return alias + ":" + resolved, nil
+}
+
+func RemotePathState(ctx context.Context, runner process.Runner, managedConfig, remote string) (exists, isDir bool, err error) {
+	alias, path, ok := strings.Cut(remote, ":")
+	if !ok || alias == "" || !strings.HasPrefix(path, "/") {
+		return false, false, fmt.Errorf("remote path must be ALIAS:/absolute/path")
+	}
+	if managedConfig == "" {
+		return false, false, fmt.Errorf("remote path check requires managed_config")
+	}
+	if runner == nil {
+		runner = process.OSRunner{}
+	}
+	script := `set -eu
+path=$1
+if [ -e "$path" ] || [ -L "$path" ]; then
+  if [ -d "$path" ]; then
+    printf 'dir\n'
+  else
+    printf 'file\n'
+  fi
+else
+  printf 'missing\n'
+fi`
+	result, runErr := runner.Run(ctx, process.Command{
+		Program: "ssh",
+		Args:    []string{"-T", "-F", managedConfig, "-o", "BatchMode=yes", alias, "sh", "-s", "--", shellQuote(path)},
+		Stdin:   []byte(script),
+	})
+	if runErr != nil {
+		detail := strings.TrimSpace(string(result.Stderr))
+		if detail == "" {
+			return false, false, fmt.Errorf("check destination on %s: %w", alias, runErr)
+		}
+		return false, false, fmt.Errorf("check destination on %s: %s", alias, detail)
+	}
+	switch strings.TrimSpace(string(result.Stdout)) {
+	case "missing":
+		return false, false, nil
+	case "dir":
+		return true, true, nil
+	case "file":
+		return true, false, nil
+	default:
+		return false, false, fmt.Errorf("destination host %s returned an invalid path state", alias)
+	}
 }
 
 func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", "'\\''") + "'" }

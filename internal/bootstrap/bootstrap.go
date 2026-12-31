@@ -241,7 +241,8 @@ if [ "$mode" = write ] && [ ! -w "$root" ]; then
 fi`
 
 // CheckLocations expands each relevant location root on its owning host.
-// Executor roots must be writable; second-hop source roots must be readable.
+// Executor roots must be writable; second-hop roots must be readable.
+// Push destinations are checked separately as writable second-hop roots.
 func (s Service) CheckLocations(ctx context.Context, executor model.Node, targets []Target, locations []model.Location) []error {
 	if s.Runner == nil {
 		return []error{fmt.Errorf("bootstrap runner is required")}
@@ -276,6 +277,43 @@ func (s Service) CheckLocations(ctx context.Context, executor model.Node, target
 		}
 		if err := s.checkLocationRoot(ctx, executor, managed, targetByName[location.Node], location, mode); err != nil {
 			failures = append(failures, fmt.Errorf("location %s: %w", name, err))
+		}
+	}
+	return failures
+}
+
+// CheckWritableTargets requires the listed second-hop roots to be writable.
+// Source-side push uses this for destination roots that a pull would only read.
+func (s Service) CheckWritableTargets(ctx context.Context, executor model.Node, targets []Target, locations []model.Location) []error {
+	if s.Runner == nil {
+		return []error{fmt.Errorf("bootstrap runner is required")}
+	}
+	if len(locations) == 0 {
+		return nil
+	}
+	home, err := s.remoteHome(ctx, executor)
+	if err != nil {
+		return []error{err}
+	}
+	managed := filepath.Join(home, ".config/detfer/ssh/config")
+	targetByName := map[string]Target{}
+	for _, target := range targets {
+		targetByName[target.Node.Name] = target
+	}
+	var failures []error
+	seen := map[string]bool{}
+	for _, location := range locations {
+		if location.Node == executor.Name || seen[location.Name] {
+			continue
+		}
+		seen[location.Name] = true
+		target, ok := targetByName[location.Node]
+		if !ok {
+			failures = append(failures, fmt.Errorf("location %s: destination node %s is not a setup target", location.Name, location.Node))
+			continue
+		}
+		if err := s.checkLocationRoot(ctx, executor, managed, target, location, "write"); err != nil {
+			failures = append(failures, fmt.Errorf("location %s: %w", location.Name, err))
 		}
 	}
 	return failures

@@ -47,6 +47,7 @@ type TransferSpec struct {
 	Contents        bool     `json:"contents,omitempty"`
 	Verify          bool     `json:"verify,omitempty"`
 	Local           bool     `json:"local,omitempty"`
+	Push            bool     `json:"push,omitempty"`
 	SourceRoot      string   `json:"source_root,omitempty"`
 	SourcePath      string   `json:"source_path,omitempty"`
 	DestinationRoot string   `json:"destination_root,omitempty"`

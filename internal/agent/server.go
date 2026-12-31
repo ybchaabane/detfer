@@ -56,7 +56,7 @@ func (s Server) handle(request protocol.Request) protocol.Response {
 	}
 	switch request.Method {
 	case "protocol.handshake":
-		return result(response, protocol.Handshake{Version: s.Version, ProtocolMajor: protocol.Major, ProtocolMinor: protocol.Minor, Capabilities: []string{"protocol.handshake", "endpoint.probe", "transfer.preview", "transfer.preview.page", "transfer.local", "transfer.verify.sha256", "transfer.rsync.flags", "job.submit", "job.list", "job.get", "job.cancel", "job.retry", "job.gc", "job.prune", "log.read", "log.tail"}})
+		return result(response, protocol.Handshake{Version: s.Version, ProtocolMajor: protocol.Major, ProtocolMinor: protocol.Minor, Capabilities: []string{"protocol.handshake", "endpoint.probe", "transfer.preview", "transfer.preview.page", "transfer.local", "transfer.push", "transfer.verify.sha256", "transfer.rsync.flags", "job.submit", "job.list", "job.get", "job.cancel", "job.retry", "job.gc", "job.prune", "log.read", "log.tail"}})
 	case "endpoint.probe":
 		return result(response, map[string]any{"ready": true})
 	case "transfer.preview":
@@ -111,7 +111,7 @@ func (s Server) submit(response protocol.Response, raw any) protocol.Response {
 		}
 	}
 	if !submit.Spec.Overwrite {
-		exists, err := pathExists(destination)
+		exists, _, err := destinationState(context.Background(), s.runner(), submit.Spec, destination)
 		if err != nil {
 			return errorResponse(response, fmt.Sprintf("check destination: %v", err))
 		}
@@ -222,20 +222,19 @@ func (s Server) preview(response protocol.Response, raw any) protocol.Response {
 			return errorResponse(response, err.Error())
 		}
 	}
-	exists, err := pathExists(destination)
+	exists, isDir, err := destinationState(context.Background(), s.runner(), request.Spec, destination)
 	if err != nil {
 		return errorResponse(response, fmt.Sprintf("check destination: %v", err))
 	}
 	options := rsync.Options{DryRun: true, Contents: request.Spec.Contents, Exclude: request.Spec.Exclude, BWLimit: request.Spec.BWLimit, Compress: request.Spec.Compress, Checksum: request.Spec.Checksum}
 	command := rsync.RemotePullWithOptions(request.Spec.ManagedConfig, source, destination, options)
+	if request.Spec.Push {
+		command = rsync.RemotePushWithOptions(request.Spec.ManagedConfig, source, destination, options)
+	}
 	if request.Spec.Local {
 		command = rsync.LocalCopyWithOptions(source, destination, options)
 	}
-	info, statErr := os.Stat(destination)
-	if statErr != nil && !os.IsNotExist(statErr) {
-		return errorResponse(response, statErr.Error())
-	}
-	previewResult, err := s.previewService().Create(context.Background(), command, source, destination, exists, request.Spec.Overwrite, request.Spec.Contents, statErr == nil && info.IsDir())
+	previewResult, err := s.previewService().Create(context.Background(), command, source, destination, exists, request.Spec.Overwrite, request.Spec.Contents, isDir)
 	if err != nil {
 		return errorResponse(response, err.Error())
 	}
@@ -298,15 +297,18 @@ func validateSpec(spec protocol.TransferSpec) error {
 	return nil
 }
 
-func pathExists(path string) (bool, error) {
-	_, err := os.Stat(path)
+func destinationState(ctx context.Context, runner process.Runner, spec protocol.TransferSpec, destination string) (bool, bool, error) {
+	if spec.Push {
+		return worker.RemotePathState(ctx, runner, spec.ManagedConfig, destination)
+	}
+	info, err := os.Stat(destination)
 	if err == nil {
-		return true, nil
+		return true, info.IsDir(), nil
 	}
 	if os.IsNotExist(err) {
-		return false, nil
+		return false, false, nil
 	}
-	return false, err
+	return false, false, err
 }
 
 func (s Server) launch(job store.Job) error {

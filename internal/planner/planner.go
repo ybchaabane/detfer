@@ -55,15 +55,21 @@ func Plan(c config.Config, src, dst string) (model.Route, error) {
 	if !ok || sourceNode.SSH == "" {
 		return model.Route{}, fmt.Errorf("source node %q has no SSH alias", sl.Node)
 	}
+	destNode, ok := c.Nodes[dl.Node]
+	if !ok || destNode.SSH == "" {
+		return model.Route{}, fmt.Errorf("destination node %q has no SSH alias", dl.Node)
+	}
 	executor, direction := dl.Node, model.Pull
-	if executor == sl.Node {
+	if sl.Node == dl.Node {
 		direction = model.Local
+	} else if !destNode.Executor && sourceNode.Executor {
+		executor, direction = sl.Node, model.Push
 	}
 	executorNode, ok := c.Nodes[executor]
 	if !ok || executorNode.SSH == "" {
 		return model.Route{}, fmt.Errorf("executor node %q has no SSH alias", executor)
 	}
-	if direction == model.Pull && !executorNode.ForwardAgent {
+	if direction != model.Local && !executorNode.ForwardAgent {
 		return model.Route{}, fmt.Errorf("executor node %q requires forward_agent for a cross-node route", executor)
 	}
 	return model.Route{Source: s, Destination: d, Executor: executor, Engine: "rsync", Direction: direction, Relay: false}, nil

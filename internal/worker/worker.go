@@ -41,7 +41,11 @@ func (s Service) Run(ctx context.Context, id string) error {
 	}
 	var session *verify.Session
 	if job.Spec.Verify && !job.Spec.Local {
-		session, err = verify.OpenSession(ctx, job.Spec.ManagedConfig, source)
+		hop := source
+		if job.Spec.Push {
+			hop = destination
+		}
+		session, err = verify.OpenSession(ctx, job.Spec.ManagedConfig, hop)
 		if err != nil {
 			return s.fail(job, err, "verification SSH session failed")
 		}
@@ -78,6 +82,9 @@ func (s Service) Run(ctx context.Context, id string) error {
 		options.ControlPath = session.Socket
 	}
 	command := rsync.RemotePullWithOptions(job.Spec.ManagedConfig, source, destination, options)
+	if job.Spec.Push {
+		command = rsync.RemotePushWithOptions(job.Spec.ManagedConfig, source, destination, options)
+	}
 	if job.Spec.Local {
 		command = rsync.LocalCopyWithOptions(source, destination, options)
 	}
@@ -157,6 +164,8 @@ func (s Service) Run(ctx context.Context, id string) error {
 			var verifyErr error
 			if job.Spec.Local {
 				summary, verifyErr = verify.CompareLocal(source, destination, job.Spec.Contents)
+			} else if job.Spec.Push {
+				summary, verifyErr = verify.ComparePush(ctx, process.OSRunner{}, job.Spec.ManagedConfig, source, destination, job.Spec.Contents, session.Socket)
 			} else {
 				summary, verifyErr = verify.Compare(ctx, process.OSRunner{}, job.Spec.ManagedConfig, source, destination, job.Spec.Contents, session.Socket)
 			}
@@ -252,6 +261,24 @@ func ResolvePaths(spec protocol.TransferSpec) (string, string, error) {
 	}
 	if spec.SourceRoot == "" || spec.SourcePath == "" || spec.DestinationRoot == "" || spec.DestinationPath == "" {
 		return "", "", fmt.Errorf("transfer path metadata is incomplete")
+	}
+	if spec.Push {
+		sourceRoot, err := pathenv.Expand(spec.SourceRoot)
+		if err != nil {
+			return "", "", fmt.Errorf("source root: %w", err)
+		}
+		sourcePath, err := pathenv.Join(sourceRoot, spec.SourcePath)
+		if err != nil {
+			return "", "", fmt.Errorf("source path: %w", err)
+		}
+		checked := filepath.Dir(sourcePath)
+		if spec.Contents {
+			checked = sourcePath
+		}
+		if err := containedIn(sourceRoot, checked); err != nil {
+			return "", "", fmt.Errorf("source path: %w", err)
+		}
+		return sourcePath, spec.Destination, nil
 	}
 	destinationRoot, err := pathenv.Expand(spec.DestinationRoot)
 	if err != nil {

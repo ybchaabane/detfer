@@ -28,15 +28,49 @@ func Measure(ctx context.Context, runner process.Runner, spec protocol.TransferS
 	if err != nil {
 		return Space{}
 	}
-	free, err := destFree(ctx, runner, destination)
+	free, err := destFreeSpec(ctx, runner, spec, destination)
 	if err != nil {
 		return Space{}
 	}
 	return Space{SourceBytes: sourceBytes, DestFreeBytes: free, Known: true}
 }
 
+func destFreeSpec(ctx context.Context, runner process.Runner, spec protocol.TransferSpec, destination string) (int64, error) {
+	if spec.Push {
+		alias, path, ok := strings.Cut(destination, ":")
+		if !ok || alias == "" || !strings.HasPrefix(path, "/") || spec.ManagedConfig == "" {
+			return 0, fmt.Errorf("remote destination is required")
+		}
+		return remoteDestFreeManaged(ctx, runner, spec.ManagedConfig, alias, path)
+	}
+	return destFree(ctx, runner, destination)
+}
+
+func remoteDestFreeManaged(ctx context.Context, runner process.Runner, managedConfig, alias, path string) (int64, error) {
+	script := `set -eu
+path=$1
+while [ ! -e "$path" ]; do
+  parent=${path%/*}
+  if [ -z "$parent" ] || [ "$parent" = "$path" ]; then
+    echo "no existing destination parent" >&2
+    exit 1
+  fi
+  path=$parent
+done
+df -PB1 -- "$path"`
+	result, err := runner.Run(ctx, process.Command{
+		Program: "ssh",
+		Args:    []string{"-T", "-F", managedConfig, "-o", "BatchMode=yes", alias, "sh", "-s", "--", path},
+		Stdin:   []byte(script),
+	})
+	if err != nil {
+		return 0, err
+	}
+	return parseDf(string(result.Stdout))
+}
+
 func sourceSize(ctx context.Context, runner process.Runner, spec protocol.TransferSpec, source string) (int64, error) {
-	if spec.Local {
+	if spec.Local || spec.Push {
 		return parseDu(runner, ctx, process.Command{Program: "du", Args: []string{"-sb", "--", source}})
 	}
 	alias, path, ok := strings.Cut(source, ":")

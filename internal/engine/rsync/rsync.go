@@ -82,6 +82,29 @@ func RemotePullWithOptions(managedConfig, source, destination string, options Op
 	return process.Command{Program: "rsync", Args: args}
 }
 
+func RemotePushWithOptions(managedConfig, source, destination string, options Options) process.Command {
+	if options.Contents && source != "" && source[len(source)-1] != '/' {
+		source += "/"
+	}
+	args := []string{"--archive", "--partial", "--protect-args"}
+	if options.DryRun {
+		args = append(args, "--dry-run", "--out-format=%i %n")
+	}
+	if options.Progress {
+		args = append(args, "--info=progress2")
+	}
+	args = appendFlags(args, options)
+	remoteShell := "ssh -F " + managedConfig + " -o BatchMode=yes"
+	if options.VerboseSSH {
+		remoteShell += " -v"
+	}
+	if options.ControlPath != "" {
+		remoteShell += " -S " + options.ControlPath + " -o ControlMaster=auto"
+	}
+	args = append(args, "-e", remoteShell, "--", source, destination)
+	return process.Command{Program: "rsync", Args: args}
+}
+
 func LocalCopyWithOptions(source, destination string, options Options) process.Command {
 	if options.Contents && source != "" && source[len(source)-1] != '/' {
 		source += "/"

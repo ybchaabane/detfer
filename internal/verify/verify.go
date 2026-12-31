@@ -60,6 +60,105 @@ func Compare(ctx context.Context, runner process.Runner, managedConfig, source, 
 	return compareEntries(remote, source[colon+1:], destination, contents)
 }
 
+func ComparePush(ctx context.Context, runner process.Runner, managedConfig, source, destination string, contents bool, socket string) (Summary, error) {
+	local, err := localManifest(source)
+	if err != nil {
+		return Summary{}, err
+	}
+	colon := strings.IndexByte(destination, ':')
+	if colon <= 0 || colon == len(destination)-1 || !strings.HasPrefix(destination[colon+1:], "/") {
+		return Summary{}, fmt.Errorf("push verification destination must be ALIAS:/absolute/path")
+	}
+	root, ok := local["."]
+	if !ok {
+		return Summary{}, fmt.Errorf("source manifest has no root entry")
+	}
+	target := destination[colon+1:]
+	if root.Kind == 'd' && !contents {
+		target = filepath.Join(target, filepath.Base(source))
+	} else if root.Kind != 'd' {
+		isDir, err := remoteIsDir(ctx, runner, managedConfig, destination[:colon], target, socket)
+		if err != nil {
+			return Summary{}, err
+		}
+		if isDir {
+			target = filepath.Join(target, filepath.Base(source))
+		}
+	}
+	remote, err := remoteManifest(ctx, runner, managedConfig, destination[:colon]+":"+target, socket)
+	if err != nil {
+		return Summary{}, err
+	}
+	return compareManifests(local, remote)
+}
+
+func localManifest(source string) (map[string]Entry, error) {
+	entries := map[string]Entry{}
+	err := filepath.WalkDir(source, func(path string, _ os.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		relative, err := filepath.Rel(source, path)
+		if err != nil {
+			return err
+		}
+		entry, err := localEntry(source, relative)
+		if err != nil {
+			return err
+		}
+		entries[relative] = entry
+		return nil
+	})
+	return entries, err
+}
+
+func compareManifests(expected, actual map[string]Entry) (Summary, error) {
+	var summary Summary
+	paths := make([]string, 0, len(expected))
+	for path := range expected {
+		paths = append(paths, path)
+	}
+	sort.Slice(paths, func(i, j int) bool {
+		depthI, depthJ := strings.Count(paths[i], "/"), strings.Count(paths[j], "/")
+		if depthI != depthJ {
+			return depthI < depthJ
+		}
+		return paths[i] < paths[j]
+	})
+	for _, path := range paths {
+		want := expected[path]
+		got, exists := actual[path]
+		if !exists || got != want {
+			return Summary{}, fmt.Errorf("verification mismatch at %q", path)
+		}
+		switch want.Kind {
+		case 'f':
+			summary.Files++
+		case 'd':
+			summary.Directories++
+		case 'l':
+			summary.Symlinks++
+		}
+	}
+	return summary, nil
+}
+
+func remoteIsDir(ctx context.Context, runner process.Runner, managedConfig, alias, path, socket string) (bool, error) {
+	if runner == nil {
+		return false, fmt.Errorf("verification runner is required")
+	}
+	args := []string{"-T", "-F", managedConfig, "-o", "BatchMode=yes"}
+	if socket != "" {
+		args = append(args, "-S", socket, "-o", "ControlMaster=auto")
+	}
+	args = append(args, alias, "test", "-d", path)
+	_, err := runner.Run(ctx, process.Command{Program: "ssh", Args: args})
+	if err != nil {
+		return false, nil
+	}
+	return true, nil
+}
+
 func CompareLocal(source, destination string, contents bool) (Summary, error) {
 	entries := map[string]Entry{}
 	err := filepath.WalkDir(source, func(path string, _ os.DirEntry, walkErr error) error {

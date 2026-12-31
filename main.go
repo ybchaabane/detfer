@@ -462,6 +462,7 @@ func runDoctor(args []string) {
 		locations = append(locations, location)
 	}
 	failures = append(failures, service.CheckLocations(context.Background(), executor, targets, locations)...)
+	failures = append(failures, service.CheckWritableTargets(context.Background(), executor, targets, pushDestinations(c, executor.Name, locations))...)
 	if len(failures) > 0 {
 		for _, failure := range failures {
 			fmt.Fprintln(os.Stderr, "✗", termtext.ForFile(os.Stderr, failure.Error()))
@@ -469,6 +470,28 @@ func runDoctor(args []string) {
 		os.Exit(1)
 	}
 	fmt.Println("doctor: ready")
+}
+
+func pushDestinations(c config.Config, executor string, locations []model.Location) []model.Location {
+	var dests []model.Location
+	seen := map[string]bool{}
+	for _, source := range locations {
+		if source.Node != executor || source.Name == "" {
+			continue
+		}
+		for _, dest := range locations {
+			if dest.Node == executor || dest.Name == "" || seen[dest.Name] {
+				continue
+			}
+			route, err := planner.Plan(c, source.Name+":push-check", dest.Name+":push-check")
+			if err != nil || route.Executor != executor || route.Direction != model.Push {
+				continue
+			}
+			seen[dest.Name] = true
+			dests = append(dests, dest)
+		}
+	}
+	return dests
 }
 
 func requireLocalAgent(localOnly bool) error {
@@ -641,7 +664,7 @@ func buildTransfer(ctx context.Context, c config.Config, source, destination str
 	if err != nil {
 		return agent.Client{}, model.Node{}, model.Route{}, protocol.TransferSpec{}, err
 	}
-	if route.Direction != model.Pull && route.Direction != model.Local {
+	if route.Direction != model.Pull && route.Direction != model.Local && route.Direction != model.Push {
 		return agent.Client{}, model.Node{}, model.Route{}, protocol.TransferSpec{}, errors.New("unsupported transfer direction")
 	}
 	sourceLoc := c.Locations[route.Source.Location]
@@ -661,11 +684,16 @@ func buildTransfer(ctx context.Context, c config.Config, source, destination str
 	}
 	options.Engine = route.Engine
 	options.Source = sourceLoc.Node + ":" + sourcePath
+	options.Destination = destinationPath
 	if route.Direction == model.Local {
 		options.Source = sourcePath
 		options.Local = true
 	}
-	options.Destination = destinationPath
+	if route.Direction == model.Push {
+		options.Source = sourcePath
+		options.Destination = destLoc.Node + ":" + destinationPath
+		options.Push = true
+	}
 	options.ManagedConfig = path.Join(home, ".config/detfer/ssh/config")
 	options.SourceRoot = sourceLoc.Root
 	options.SourcePath = route.Source.Path
@@ -683,6 +711,9 @@ func transferCapabilities(options protocol.TransferSpec) []string {
 	required := []string{"job.submit"}
 	if options.Local {
 		required = append(required, "transfer.local")
+	}
+	if options.Push {
+		required = append(required, "transfer.push")
 	}
 	if options.DryRun {
 		required = append(required, "transfer.preview.page")

@@ -41,6 +41,10 @@ host-key records for its targets in the controller's `~/.ssh/known_hosts`.
 Omitting `forward_agent` defaults to false and makes cross-node `plan` reject
 the route and `doctor` fail its second-hop checks.
 
+`doctor` expands each relevant location root on its owning host. Roots on the
+executor must exist and be writable. Roots on a selected second-hop source
+must exist and be readable.
+
 The agent is forwarded only for `setup`, `doctor`, previews, submissions and
 retries, and not while `status`, `logs`, `jobs` or the TUI poll a job. While it
 is forwarded, anyone with root on the executor can use every key in the agent.

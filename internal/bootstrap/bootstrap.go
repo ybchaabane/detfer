@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 	"time"
 
@@ -158,6 +159,137 @@ func (s Service) Doctor(ctx context.Context, executor model.Node, targets []Targ
 		}
 	}
 	return failures
+}
+
+const locationRootScript = `set -eu
+root_expr=$1
+mode=$2
+expand_root() {
+  input=$1
+  output=
+  while [ -n "$input" ]; do
+    case $input in
+      \$\{*)
+        rest=${input#\$\{}
+        name=${rest%%\}*}
+        after=${rest#*\}}
+        if [ "$name" = "$rest" ]; then
+          echo "invalid environment variable expression near $input" >&2
+          exit 1
+        fi
+        case $name in
+          ""|[0-9]*|*[!A-Za-z0-9_]*) echo "invalid environment variable expression near $input" >&2; exit 1 ;;
+        esac
+        value=$(printenv "$name" || true)
+        if [ -z "$value" ]; then
+          echo "environment variable $name is unset or empty" >&2
+          exit 1
+        fi
+        output=$output$value
+        input=$after
+        ;;
+      \$[A-Za-z_]*)
+        rest=${input#\$}
+        name=
+        while [ -n "$rest" ]; do
+          ch=${rest%"${rest#?}"}
+          case $ch in
+            [A-Za-z0-9_]) name=$name$ch; rest=${rest#?} ;;
+            *) break ;;
+          esac
+        done
+        value=$(printenv "$name" || true)
+        if [ -z "$value" ]; then
+          echo "environment variable $name is unset or empty" >&2
+          exit 1
+        fi
+        output=$output$value
+        input=$rest
+        ;;
+      \$*)
+        echo "invalid environment variable expression near $input" >&2
+        exit 1
+        ;;
+      *)
+        output=$output${input%"${input#?}"}
+        input=${input#?}
+        ;;
+    esac
+  done
+  printf '%s\n' "$output"
+}
+root=$(expand_root "$root_expr")
+case $root in
+  /*) ;;
+  *) echo "expanded location root is not absolute: $root" >&2; exit 1 ;;
+esac
+if [ ! -d "$root" ]; then
+  echo "location root $root is missing" >&2
+  exit 1
+fi
+if [ ! -r "$root" ] || [ ! -x "$root" ]; then
+  echo "location root $root is not readable" >&2
+  exit 1
+fi
+if [ "$mode" = write ] && [ ! -w "$root" ]; then
+  echo "location root $root is not writable" >&2
+  exit 1
+fi`
+
+// CheckLocations expands each relevant location root on its owning host.
+// Executor roots must be writable; second-hop source roots must be readable.
+func (s Service) CheckLocations(ctx context.Context, executor model.Node, targets []Target, locations []model.Location) []error {
+	if s.Runner == nil {
+		return []error{fmt.Errorf("bootstrap runner is required")}
+	}
+	home, err := s.remoteHome(ctx, executor)
+	if err != nil {
+		return []error{err}
+	}
+	managed := filepath.Join(home, ".config/detfer/ssh/config")
+	targetByName := map[string]Target{}
+	for _, target := range targets {
+		targetByName[target.Node.Name] = target
+	}
+	names := make([]string, 0, len(locations))
+	byName := map[string]model.Location{}
+	for _, location := range locations {
+		if location.Node != executor.Name {
+			if _, ok := targetByName[location.Node]; !ok {
+				continue
+			}
+		}
+		names = append(names, location.Name)
+		byName[location.Name] = location
+	}
+	sort.Strings(names)
+	var failures []error
+	for _, name := range names {
+		location := byName[name]
+		mode := "read"
+		if location.Node == executor.Name {
+			mode = "write"
+		}
+		if err := s.checkLocationRoot(ctx, executor, managed, targetByName[location.Node], location, mode); err != nil {
+			failures = append(failures, fmt.Errorf("location %s: %w", name, err))
+		}
+	}
+	return failures
+}
+
+func (s Service) checkLocationRoot(ctx context.Context, executor model.Node, managed string, target Target, location model.Location, mode string) error {
+	remote := []string{"sh", "-c", shellQuote(locationRootScript), "sh", shellQuote(location.Root), shellQuote(mode)}
+	if location.Node != executor.Name {
+		if !safeAlias(target.Node.Name) {
+			return fmt.Errorf("unsafe target alias %q", target.Node.Name)
+		}
+		args := []string{"ssh", "-T", "-F", managed, "-o", "BatchMode=yes", target.Node.Name}
+		args = append(args, remote...)
+		_, err := s.Runner.Run(ctx, endpoint.Command(executor, args...))
+		return err
+	}
+	_, err := s.Runner.Run(ctx, endpoint.Command(executor, remote...))
+	return err
 }
 
 func (s Service) remoteHome(ctx context.Context, node model.Node) (string, error) {

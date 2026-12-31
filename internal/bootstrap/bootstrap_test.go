@@ -106,3 +106,28 @@ func TestDoctorRejectsOptionLikeAlias(t *testing.T) {
 		t.Fatalf("failures = %v", failures)
 	}
 }
+
+type locationRunner struct {
+	recordingRunner
+	failWrite bool
+}
+
+func (r *locationRunner) Run(ctx context.Context, c process.Command) (process.Result, error) {
+	if r.failWrite && len(c.Args) > 0 && c.Args[len(c.Args)-1] == "'write'" {
+		return process.Result{}, os.ErrPermission
+	}
+	return r.recordingRunner.Run(ctx, c)
+}
+
+func TestCheckLocationsRequiresWritableExecutorRoots(t *testing.T) {
+	runner := &locationRunner{failWrite: true}
+	failures := (Service{Runner: runner}).CheckLocations(context.Background(), model.Node{Name: "gamma", SSH: "gamma"}, nil, []model.Location{{Name: "project", Node: "gamma", Root: "/project"}})
+	if len(failures) != 1 || !strings.Contains(failures[0].Error(), "location project") {
+		t.Fatalf("failures = %v", failures)
+	}
+	runner.failWrite = false
+	failures = (Service{Runner: runner}).CheckLocations(context.Background(), model.Node{Name: "gamma", SSH: "gamma"}, nil, []model.Location{{Name: "project", Node: "gamma", Root: "/project"}, {Name: "other", Node: "alpha", Root: "/data"}})
+	if len(failures) != 0 {
+		t.Fatalf("unexpected failures = %v", failures)
+	}
+}

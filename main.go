@@ -370,7 +370,14 @@ func runDoctor(args []string) {
 			fatal(err)
 		}
 	}
-	failures := (bootstrap.Service{Runner: process.OSRunner{}}).Doctor(context.Background(), executor, targets)
+	service := bootstrap.Service{Runner: process.OSRunner{}}
+	failures := service.Doctor(context.Background(), executor, targets)
+	locations := make([]model.Location, 0, len(c.Locations))
+	for name, location := range c.Locations {
+		location.Name = name
+		locations = append(locations, location)
+	}
+	failures = append(failures, service.CheckLocations(context.Background(), executor, targets, locations)...)
 	if len(failures) > 0 {
 		for _, failure := range failures {
 			fmt.Fprintln(os.Stderr, "✗", termtext.ForFile(os.Stderr, failure.Error()))

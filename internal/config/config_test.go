@@ -25,7 +25,7 @@ func TestLoadRejectsUnsafeNamesAndAliases(t *testing.T) {
 		"[nodes.x;touch]\nssh = \"x\"\n",
 		"[nodes.x]\nssh = \"-oProxyCommand=touch\"\n",
 		"[nodes.x]\nssh = \"x y\"\n",
-		"[locations.a$b]\nnode = \"x\"\n",
+		"[nodes.x]\nssh = \"x\"\n\n[locations.a$b]\ntype = \"filesystem\"\nnode = \"x\"\nroot = \"/data\"\n",
 	} {
 		path := filepath.Join(t.TempDir(), "config.toml")
 		if err := os.WriteFile(path, []byte(body), 0600); err != nil {
@@ -34,5 +34,41 @@ func TestLoadRejectsUnsafeNamesAndAliases(t *testing.T) {
 		if _, err := Load(path); err == nil {
 			t.Fatalf("expected %q to be rejected", body)
 		}
+	}
+}
+
+func TestLoadRejectsWrongTypesWithoutPanicking(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.toml")
+	if err := os.WriteFile(path, []byte("[nodes.gamma]\nssh = true\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(path); err == nil {
+		t.Fatal("expected a type error")
+	}
+}
+
+func TestLoadRequiresCompleteLocations(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.toml")
+	body := "[nodes.gamma]\nssh = \"gamma\"\n\n[locations.work]\ntype = \"filesystem\"\nnode = \"gamma\"\n"
+	if err := os.WriteFile(path, []byte(body), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(path); err == nil {
+		t.Fatal("expected missing root to be rejected")
+	}
+}
+
+func TestLoadKeepsHashInsideQuotedRoot(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.toml")
+	body := "[nodes.gamma]\nssh = \"gamma\"\n\n[locations.work]\ntype = \"filesystem\"\nnode = \"gamma\"\nroot = \"/data/set#1\"\n"
+	if err := os.WriteFile(path, []byte(body), 0600); err != nil {
+		t.Fatal(err)
+	}
+	c, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Locations["work"].Root != "/data/set#1" {
+		t.Fatalf("root = %q", c.Locations["work"].Root)
 	}
 }

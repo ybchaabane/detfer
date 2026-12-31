@@ -160,8 +160,12 @@ func jobStoreRoot(home string) string {
 	return filepath.Join(home, ".local/state/route-xfer/jobs")
 }
 func loadConfig() config.Config {
-	c, err := config.Load(configPath())
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
+	path := configPath()
+	c, err := config.Load(path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			fatal(fmt.Errorf("config file %s not found; copy examples/config.toml or set ROUTE_XFER_CONFIG", path))
+		}
 		fatal(err)
 	}
 	return c

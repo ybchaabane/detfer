@@ -450,8 +450,8 @@ func (m Model) previewContent() string {
 		status = "complete"
 	}
 	lines := []string{
-		"Source:      " + m.preview.Source,
-		"Destination: " + m.preview.Destination,
+		"Source:      " + safeTerminalText(m.preview.Source),
+		"Destination: " + safeTerminalText(m.preview.Destination),
 		fmt.Sprintf("Exists:      %t", m.preview.DestinationExists),
 		fmt.Sprintf("Exit code:   %d", m.preview.ExitCode),
 		fmt.Sprintf("Changes:     %d added, %d updated, %d metadata", m.preview.Counts.Added, m.preview.Counts.Updated, m.preview.Counts.Metadata),
@@ -462,7 +462,7 @@ func (m Model) previewContent() string {
 	}
 	lines = append(lines, "")
 	for _, change := range m.preview.Changes {
-		lines = append(lines, fmt.Sprintf("%-9s %q (%s)", change.Action, change.DestinationPath, change.Itemize))
+		lines = append(lines, fmt.Sprintf("%-9s %q (%s)", safeTerminalText(change.Action), safeTerminalText(change.DestinationPath), safeTerminalText(change.Itemize)))
 	}
 	if m.preview.Stderr != "" {
 		lines = append(lines, "[stderr]")
@@ -525,11 +525,11 @@ func (m Model) detailContent() string {
 	}
 	job := m.jobs[m.selected]
 	lines := []string{
-		"ID:          " + job.ID,
+		"ID:          " + safeTerminalText(job.ID),
 		"State:       " + string(job.State),
-		"Executor:    " + job.Executor,
-		"Source:      " + job.Spec.Source,
-		"Destination: " + job.Spec.Destination,
+		"Executor:    " + safeTerminalText(job.Executor),
+		"Source:      " + safeTerminalText(job.Spec.Source),
+		"Destination: " + safeTerminalText(job.Spec.Destination),
 	}
 	if job.Progress != nil {
 		lines = append(lines, fmt.Sprintf("Progress:    %.1f%% (%d/%d bytes)", job.Progress.Percent, job.Progress.BytesTransferred, job.Progress.TotalBytes))
@@ -690,10 +690,10 @@ func (m Model) View() string {
 	if m.view == formView {
 		b.WriteString("New transfer\n\n")
 		if len(m.locations) > 0 {
-			b.WriteString("Locations: " + strings.Join(m.locations, ", ") + "\n\n")
+			b.WriteString("Locations: " + safeTerminalText(strings.Join(m.locations, ", ")) + "\n\n")
 		}
-		b.WriteString(field("Source", m.source, m.focus == 0))
-		b.WriteString(field("Destination", m.destination, m.focus == 1))
+		b.WriteString(field("Source", safeTerminalText(m.source), m.focus == 0))
+		b.WriteString(field("Destination", safeTerminalText(m.destination), m.focus == 1))
 		b.WriteString(check("Overwrite", m.options.Overwrite, m.focus == 2))
 		b.WriteString(check("Contents", m.options.Contents, m.focus == 3))
 		b.WriteString(check("Verify SHA-256", m.options.Verify, m.focus == 4))
@@ -744,7 +744,7 @@ func (m Model) View() string {
 	}
 	if m.view == confirmView {
 		if m.confirmAction == "submit" {
-			return m.wrapLines(fmt.Sprintf("Submit this transfer? (y/N)\n\nSource:      %s\nDestination: %s\nOverwrite:   %t\nContents:    %t\nVerify:      %t\n", m.preview.Source, m.preview.Destination, m.options.Overwrite, m.options.Contents, m.options.Verify))
+			return m.wrapLines(fmt.Sprintf("Submit this transfer? (y/N)\n\nSource:      %s\nDestination: %s\nOverwrite:   %t\nContents:    %t\nVerify:      %t\n", safeTerminalText(m.preview.Source), safeTerminalText(m.preview.Destination), m.options.Overwrite, m.options.Contents, m.options.Verify))
 		}
 		return fmt.Sprintf("%s %s? (y/N)\n", strings.ToUpper(m.confirmAction), m.confirmJobID)
 	}
@@ -780,7 +780,7 @@ func (m Model) View() string {
 			if job.Progress != nil {
 				progress = fmt.Sprintf(" %.1f%%", job.Progress.Percent)
 			}
-			line := fmt.Sprintf("%s %-28s %-14s%s %s → %s", cursor, job.ID, job.State, progress, job.Route.Source.Location, job.Route.Destination.Location)
+			line := fmt.Sprintf("%s %-28s %-14s%s %s → %s", cursor, safeTerminalText(job.ID), job.State, progress, safeTerminalText(job.Route.Source.Location), safeTerminalText(job.Route.Destination.Location))
 			b.WriteString(fitLine(line, m.width))
 			b.WriteByte('\n')
 		}

@@ -47,7 +47,10 @@ retryable.
 ## Previewing a transfer
 
 `--dry-run` runs rsync on the executor with `--dry-run` and does not create a
-persistent job:
+persistent job. The preview also reports the source size and destination free
+space when those values can be measured. A warning appears if free space is
+smaller than the source size; submission is still allowed because excludes,
+sparse files, and existing destination files can change the bytes written:
 
 ```bash
 detfer cp --dry-run alpha-work:run42 gamma-project:run42

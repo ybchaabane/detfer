@@ -71,6 +71,9 @@ type TransferPreview struct {
 	Changes             []PreviewChange `json:"changes"`
 	NextOffset          int             `json:"next_offset,omitempty"`
 	Complete            bool            `json:"complete"`
+	SourceBytes         int64           `json:"source_bytes,omitempty"`
+	DestFreeBytes       int64           `json:"dest_free_bytes,omitempty"`
+	SpaceKnown          bool            `json:"space_known,omitempty"`
 }
 
 type PreviewCounts struct {

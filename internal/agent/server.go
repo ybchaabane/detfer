@@ -239,6 +239,10 @@ func (s Server) preview(response protocol.Response, raw any) protocol.Response {
 	if err != nil {
 		return errorResponse(response, err.Error())
 	}
+	space := preview.Measure(context.Background(), s.runner(), request.Spec, source, destination)
+	previewResult.SourceBytes = space.SourceBytes
+	previewResult.DestFreeBytes = space.DestFreeBytes
+	previewResult.SpaceKnown = space.Known
 	previewResult.Executor = s.Executor
 	return result(response, previewResult)
 }

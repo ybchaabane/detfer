@@ -632,6 +632,12 @@ func requireCapabilities(ctx context.Context, client agent.Client, executor mode
 
 func printPreview(preview protocol.TransferPreview) {
 	fmt.Printf("Source:      %s\nDestination: %s\nExists:      %t\nExit code:   %d\nChanges:     %d added, %d updated, %d metadata\n", preview.Source, preview.Destination, preview.DestinationExists, preview.ExitCode, preview.Counts.Added, preview.Counts.Updated, preview.Counts.Metadata)
+	if preview.SpaceKnown {
+		fmt.Printf("Source size: %d bytes\nFree space:  %d bytes\n", preview.SourceBytes, preview.DestFreeBytes)
+		if preview.SourceBytes > preview.DestFreeBytes {
+			fmt.Println("Warning:     destination free space is smaller than the source size")
+		}
+	}
 	if preview.DestinationConflict {
 		fmt.Println("Conflict:    destination exists; use --overwrite to allow submission")
 	}

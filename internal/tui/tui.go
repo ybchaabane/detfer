@@ -470,6 +470,12 @@ func (m Model) previewContent() string {
 		fmt.Sprintf("Changes:     %d added, %d updated, %d metadata", m.preview.Counts.Added, m.preview.Counts.Updated, m.preview.Counts.Metadata),
 		"Preview:     " + status,
 	}
+	if m.preview.SpaceKnown {
+		lines = append(lines, fmt.Sprintf("Source size: %d bytes", m.preview.SourceBytes), fmt.Sprintf("Free space:  %d bytes", m.preview.DestFreeBytes))
+		if m.preview.SourceBytes > m.preview.DestFreeBytes {
+			lines = append(lines, "Warning: destination free space is smaller than the source size")
+		}
+	}
 	if m.preview.DestinationConflict {
 		lines = append(lines, "Conflict: destination exists; enable overwrite to submit")
 	}

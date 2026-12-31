@@ -38,13 +38,24 @@ func TestMain(m *testing.M) {
 }
 
 type recordingRunner struct {
-	command process.Command
-	result  process.Result
+	command  process.Command
+	commands []process.Command
+	result   process.Result
 }
 
 func (r *recordingRunner) Run(_ context.Context, command process.Command) (process.Result, error) {
 	r.command = command
+	r.commands = append(r.commands, command)
 	return r.result, nil
+}
+
+func (r *recordingRunner) dryRunCommand() process.Command {
+	for _, command := range r.commands {
+		if strings.Contains(strings.Join(command.Args, " "), "--dry-run") {
+			return command
+		}
+	}
+	return r.command
 }
 
 func TestServeHandshake(t *testing.T) {
@@ -303,9 +314,10 @@ func TestPreviewRunsDryRunOnExecutor(t *testing.T) {
 	if err := json.Unmarshal(pageResponse.Result, &page); err != nil || len(page.Changes) != 1 {
 		t.Fatalf("page=%+v, err=%v", page, err)
 	}
-	joined := strings.Join(runner.command.Args, " ")
+	command := runner.dryRunCommand()
+	joined := strings.Join(command.Args, " ")
 	if !strings.Contains(joined, "--dry-run") || !strings.Contains(joined, "alpha:/data/") {
-		t.Fatalf("preview command = %#v", runner.command)
+		t.Fatalf("preview command = %#v", command)
 	}
 }
 
@@ -342,9 +354,10 @@ func TestLocalPreviewUsesExecutorFilesystem(t *testing.T) {
 	if response.Error != "" {
 		t.Fatal(response.Error)
 	}
-	joined := strings.Join(runner.command.Args, " ")
+	command := runner.dryRunCommand()
+	joined := strings.Join(command.Args, " ")
 	if !strings.Contains(joined, "--dry-run") || strings.Contains(joined, " -e ") || !strings.Contains(joined, source) {
-		t.Fatalf("local preview command = %#v", runner.command)
+		t.Fatalf("local preview command = %#v", command)
 	}
 }
 

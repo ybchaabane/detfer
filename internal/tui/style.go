@@ -13,7 +13,7 @@ import (
 var (
 	titleStyle    = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("14"))
 	mutedStyle    = lipgloss.NewStyle().Foreground(lipgloss.Color("8"))
-	selectedStyle = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("15")).Background(lipgloss.Color("4"))
+	selectedStyle = lipgloss.NewStyle().Bold(true).Reverse(true)
 	errorStyle    = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("9"))
 	successStyle  = lipgloss.NewStyle().Foreground(lipgloss.Color("10"))
 	warningStyle  = lipgloss.NewStyle().Foreground(lipgloss.Color("11"))

@@ -515,8 +515,8 @@ func TestColorAppearsWhenEnabledAndHonorsNoColor(t *testing.T) {
 	t.Setenv("NO_COLOR", "")
 	t.Setenv("TERM", "xterm-256color")
 	colored := m.View()
-	if !strings.Contains(colored, "\x1b[") {
-		t.Fatalf("enabled color produced a plain view:\n%q", colored)
+	if !strings.Contains(colored, "\x1b[") || !strings.Contains(colored, "gamma:run") {
+		t.Fatalf("enabled color produced a plain or unreadable view:\n%q", colored)
 	}
 	t.Setenv("NO_COLOR", "1")
 	plain := m.View()

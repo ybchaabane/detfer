@@ -820,6 +820,11 @@ func runTUI(args []string) {
 	if len(names) == 0 {
 		fatal(errors.New("no executor nodes configured"))
 	}
+	mux, err := endpoint.StartMux()
+	if err != nil {
+		fatal(err)
+	}
+	defer mux.Close()
 	var cacheMu sync.Mutex
 	clientCache := map[string]tui.Backend{}
 	backend := tui.MultiBackend{Names: names, Open: func(ctx context.Context, name string) (tui.Backend, error) {
@@ -829,7 +834,7 @@ func runTUI(args []string) {
 			return cached, nil
 		}
 		cacheMu.Unlock()
-		client, node, err := newJobClientContext(ctx, c, name)
+		client, node, err := newJobClientMux(ctx, c, name, mux)
 		if err != nil {
 			return nil, err
 		}
@@ -856,6 +861,7 @@ func runTUI(args []string) {
 		},
 	}
 	if _, err := tea.NewProgram(tui.NewWithTransferer(backend, transferer, locations)).Run(); err != nil {
+		mux.Close()
 		fatal(err)
 	}
 }
@@ -1029,15 +1035,18 @@ func newJobClient(c config.Config, name string) (agent.Client, model.Node, error
 	return newJobClientContext(context.Background(), c, name)
 }
 func newJobClientContext(ctx context.Context, c config.Config, name string) (agent.Client, model.Node, error) {
+	return newJobClientMux(ctx, c, name, nil)
+}
+func newJobClientMux(ctx context.Context, c config.Config, name string, mux *endpoint.Mux) (agent.Client, model.Node, error) {
 	node, ok := c.Nodes[name]
 	if !ok {
 		return agent.Client{}, model.Node{}, fmt.Errorf("unknown executor node %q", name)
 	}
-	home, err := remoteHome(ctx, node)
+	home, err := remoteHomeMux(ctx, node, mux)
 	if err != nil {
 		return agent.Client{}, node, err
 	}
-	return agent.Client{Runner: process.OSRunner{}, AgentPath: path.Join(home, ".local/bin/detfer")}, node, nil
+	return agent.Client{Runner: process.OSRunner{}, AgentPath: path.Join(home, ".local/bin/detfer"), Mux: mux}, node, nil
 }
 func clientForJob(c config.Config, id string) (agent.Client, model.Node) {
 	p := strings.IndexByte(id, ':')
@@ -1103,8 +1112,19 @@ func printJob(job store.Job) {
 }
 
 func remoteHome(ctx context.Context, node model.Node) (string, error) {
+	return remoteHomeMux(ctx, node, nil)
+}
+func remoteHomeMux(ctx context.Context, node model.Node, mux *endpoint.Mux) (string, error) {
 	node.ForwardAgent = false
-	result, err := (process.OSRunner{}).Run(ctx, endpoint.Command(node, "printf", "%s", "$HOME"))
+	command := endpoint.Command(node, "printf", "%s", "$HOME")
+	if mux != nil {
+		command = endpoint.MuxCommand(mux, node, "printf", "%s", "$HOME")
+	}
+	result, err := (process.OSRunner{}).Run(ctx, command)
+	if err != nil && mux != nil {
+		mux.Reset()
+		result, err = (process.OSRunner{}).Run(ctx, endpoint.MuxCommand(mux, node, "printf", "%s", "$HOME"))
+	}
 	if err != nil {
 		return "", fmt.Errorf("connect to executor %q: %w", node.Name, err)
 	}

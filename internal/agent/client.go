@@ -13,6 +13,7 @@ import (
 type Client struct {
 	Runner    process.Runner
 	AgentPath string
+	Mux       *endpoint.Mux
 }
 
 func (c Client) Call(ctx context.Context, node model.Node, request protocol.Request) (protocol.Response, error) {
@@ -30,9 +31,20 @@ func (c Client) Call(ctx context.Context, node model.Node, request protocol.Requ
 	if !NeedsAgent(request.Method) {
 		node.ForwardAgent = false
 	}
+	muxed := c.Mux != nil && !node.ForwardAgent
 	command := endpoint.Command(node, c.AgentPath, "agent", "rpc", "--executor", node.Name)
+	if muxed {
+		command = endpoint.MuxCommand(c.Mux, node, c.AgentPath, "agent", "rpc", "--executor", node.Name)
+	}
 	command.Stdin = append(data, '\n')
 	result, err := c.Runner.Run(ctx, command)
+	if err != nil && muxed {
+		// A dead master must not stay on disk for the next poll to hop through.
+		c.Mux.Reset()
+		command = endpoint.MuxCommand(c.Mux, node, c.AgentPath, "agent", "rpc", "--executor", node.Name)
+		command.Stdin = append(data, '\n')
+		result, err = c.Runner.Run(ctx, command)
+	}
 	if err != nil {
 		return protocol.Response{}, fmt.Errorf("agent RPC to executor %q: %w", node.Name, err)
 	}

@@ -45,6 +45,11 @@ the route and `doctor` fail its second-hop checks.
 executor must exist and be writable. Roots on a selected second-hop source
 must exist and be readable.
 
+The TUI reuses one SSH master per executor for as long as that TUI process
+runs. The control socket is private to the process and is removed when the TUI
+exits. CLI polls still open a new session each time. Previews, submissions,
+and retries still disable multiplexing because they forward the agent.
+
 The agent is forwarded only for `setup`, `doctor`, previews, submissions and
 retries, and not while `status`, `logs`, `jobs` or the TUI poll a job. While it
 is forwarded, anyone with root on the executor can use every key in the agent.

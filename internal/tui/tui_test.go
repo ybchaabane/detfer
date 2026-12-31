@@ -387,6 +387,30 @@ func TestLogsRenderControlCharactersAsText(t *testing.T) {
 	}
 }
 
+func TestLogsRefreshOnTickAndFollowTail(t *testing.T) {
+	jobs := []store.Job{{ID: "executor:one", Executor: "executor", State: store.Running}}
+	m := New(fakeBackend{jobs: jobs})
+	m.jobs = jobs
+	m.view = logsView
+	m.height = 8
+	updated, cmd := m.Update(tickMsg{})
+	m = updated.(Model)
+	if cmd == nil || !m.loading {
+		t.Fatal("logs view did not refresh on tick")
+	}
+	updated, _ = m.Update(logsMsg{text: strings.Repeat("line\n", 20)})
+	m = updated.(Model)
+	if m.scroll != m.scrollLimit() {
+		t.Fatalf("first log load did not follow the tail: scroll=%d limit=%d", m.scroll, m.scrollLimit())
+	}
+	m.scroll = 0
+	updated, _ = m.Update(logsMsg{text: strings.Repeat("line\n", 24)})
+	m = updated.(Model)
+	if m.scroll != 0 {
+		t.Fatalf("scrolled-up log view jumped to %d", m.scroll)
+	}
+}
+
 func TestModelFiltersAndShowsJobDetails(t *testing.T) {
 	jobs := []store.Job{
 		{ID: "gamma:done", State: store.Completed, Route: model.Route{Source: model.LocationRef{Location: "alpha"}, Destination: model.LocationRef{Location: "gamma"}}},

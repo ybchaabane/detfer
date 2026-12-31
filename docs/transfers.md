@@ -82,7 +82,8 @@ the authoritative diagnostic output in that case.
 
 Run `detfer tui` to see jobs from configured executor nodes, or
 `detfer tui --executor NODE` to inspect one. Use arrow keys or PageUp and
-PageDown to select a job; Enter shows details and `l` shows logs. Press `f` to
+PageDown to select a job; Enter shows details and `l` shows logs that refresh
+while the view stays open. Press `f` to
 cycle the all, active, failed, and completed filters. `c` cancels and `R`
 retries the selected job after an explicit confirmation. Press `q` to leave.
 

@@ -383,8 +383,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.view != logsView {
 			return m, nil
 		}
+		follow := m.logs == "" || m.scroll >= m.scrollLimit()
 		m.logs = safeTerminalText(msg.text)
-		m.scroll = 0
+		if follow {
+			m.scroll = m.scrollLimit()
+		}
 		m.err = msg.err
 		m.loading = false
 	case submitMsg:
@@ -419,6 +422,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if (m.view == jobsView || m.view == detailView) && !m.loading {
 			m.loading = true
 			return m, tea.Batch(m.refresh, tick())
+		}
+		if m.view == logsView && !m.loading && len(m.jobs) > 0 {
+			m.loading = true
+			return m, tea.Batch(m.loadLogs(), tick())
 		}
 		return m, tick()
 	}
@@ -736,7 +743,7 @@ func (m Model) View() string {
 		if m.logs == "" {
 			b.WriteString("(no logs)\n")
 		}
-		b.WriteString("\n\n↑/↓, PageUp/PageDown: scroll  esc/q: back\n")
+		b.WriteString("\n\n↑/↓, PageUp/PageDown: scroll  logs refresh automatically  esc/q: back\n")
 		if m.err != nil {
 			b.WriteString("\nerror: " + safeTerminalText(m.err.Error()) + "\n")
 		}

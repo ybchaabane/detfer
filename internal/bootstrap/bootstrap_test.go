@@ -44,7 +44,7 @@ func TestSetupRejectsUnsafeExecutor(t *testing.T) {
 func TestSetupValidatesInstalledRuntime(t *testing.T) {
 	runner := &recordingRunner{}
 	binary := filepath.Join(t.TempDir(), "detfer")
-	if err := os.WriteFile(binary, []byte("test executable"), 0700); err != nil {
+	if err := os.WriteFile(binary, []byte("\x7fELFtest executable"), 0700); err != nil {
 		t.Fatal(err)
 	}
 	err := (Service{Runner: runner, Version: "0.1.0", Binary: binary}).Setup(context.Background(), model.Node{SSH: "gamma"}, nil)
@@ -71,7 +71,7 @@ func TestSetupValidatesInstalledRuntime(t *testing.T) {
 func TestSetupCreatesPrivateToolDirectories(t *testing.T) {
 	runner := &recordingRunner{}
 	binary := filepath.Join(t.TempDir(), "detfer")
-	if err := os.WriteFile(binary, []byte("test executable"), 0700); err != nil {
+	if err := os.WriteFile(binary, []byte("\x7fELFtest executable"), 0700); err != nil {
 		t.Fatal(err)
 	}
 	if err := (Service{Runner: runner, Version: "0.1.0", Binary: binary}).Setup(context.Background(), model.Node{SSH: "gamma"}, nil); err != nil {
@@ -87,6 +87,17 @@ func TestSetupCreatesPrivateToolDirectories(t *testing.T) {
 		}
 	}
 	t.Fatal("setup did not create private runtime directories")
+}
+
+func TestSetupRejectsNonLinuxRuntime(t *testing.T) {
+	binary := filepath.Join(t.TempDir(), "detfer")
+	if err := os.WriteFile(binary, []byte("mach-o"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	err := (Service{Runner: &recordingRunner{}, Version: "0.1.0", Binary: binary}).Setup(context.Background(), model.Node{SSH: "gamma"}, nil)
+	if err == nil || !strings.Contains(err.Error(), "Linux executable") {
+		t.Fatalf("setup error = %v", err)
+	}
 }
 
 func TestDoctorRejectsOptionLikeAlias(t *testing.T) {

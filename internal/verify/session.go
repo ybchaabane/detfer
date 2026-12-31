@@ -46,7 +46,7 @@ func OpenSession(ctx context.Context, managedConfig, source string) (*Session, e
 		return nil, err
 	}
 	cmd := exec.CommandContext(ctx, "ssh", "-T", "-F", managedConfig, "-o", "BatchMode=yes", "-M", "-S", socket, "-N", source[:colon])
-	cmd.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGTERM}
+	process.DetachOnParentDeath(cmd)
 	cmd.Stdout = log
 	cmd.Stderr = log
 	if err := cmd.Start(); err != nil {

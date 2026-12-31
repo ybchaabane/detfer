@@ -63,6 +63,9 @@ func (s Service) Setup(ctx context.Context, executor model.Node, targets []Targe
 	if err != nil {
 		return fmt.Errorf("read runtime: %w", err)
 	}
+	if len(binary) < 4 || string(binary[:4]) != "\x7fELF" {
+		return fmt.Errorf("runtime binary must be a Linux executable")
+	}
 	digest := sha256.Sum256(binary)
 	identity := s.Version + "-" + hex.EncodeToString(digest[:8])
 	if !regexp.MustCompile(`^[A-Za-z0-9._-]+$`).MatchString(identity) {

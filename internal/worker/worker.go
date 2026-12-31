@@ -8,7 +8,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/ybchaabane/detfer/internal/engine/rsync"
@@ -79,7 +78,7 @@ func (s Service) Run(ctx context.Context, id string) error {
 		command = rsync.LocalCopyWithOptions(source, destination, options)
 	}
 	cmd := command.Exec(ctx)
-	cmd.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGTERM}
+	process.DetachOnParentDeath(cmd)
 	progressOutput := &progressWriter{store: s.Store, id: id}
 	cmd.Stdout = progressOutput
 	stderrOutput := &logWriter{store: s.Store, id: id, stream: "stderr", captureDiagnostic: true}

@@ -43,8 +43,10 @@ jobs:
           fi
           bash scripts/package-release.sh "$version" dist
           (cd dist && sha256sum -c SHA256SUMS)
-          for arch in amd64 arm64; do
-            tar -xOzf "dist/detfer-v$version-linux-$arch.tar.gz" LICENSE | cmp - LICENSE
+          for os in linux darwin; do
+            for arch in amd64 arm64; do
+              tar -xOzf "dist/detfer-v$version-$os-$arch.tar.gz" LICENSE | cmp - LICENSE
+            done
           done
           tar -xzf "dist/detfer-v$version-linux-amd64.tar.gz" -C "$RUNNER_TEMP" detfer
           test "$("$RUNNER_TEMP/detfer" version)" = "$version"

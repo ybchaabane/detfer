@@ -1,9 +1,10 @@
 # Release and upgrade
 
-Version tags publish static Linux amd64 and arm64 binaries to
+Version tags publish static Linux and macOS amd64 and arm64 binaries to
 [GitHub Releases](https://github.com/ybchaabane/detfer/releases) with a
 `SHA256SUMS` file. CI runs the Go tests, race checks, vet, formatting check, and
-both builds.
+those builds. The macOS archives are controller binaries. Executors remain
+Linux, and `setup --binary` must upload a Linux build.
 
 Before tagging, run the [remote checklist](manual-testing.md) with disposable
 paths. Confirm completed jobs, matching independent hashes, and exact
@@ -11,9 +12,9 @@ test-file cleanup.
 
 ## Install
 
-Download the archive for the controller's Linux architecture and the
-`SHA256SUMS` file from the same release. Use the exact archive filename you
-downloaded. This example uses the amd64 build of `v0.2.1`:
+Download the archive for the controller's operating system and architecture
+and the `SHA256SUMS` file from the same release. Use the exact archive
+filename you downloaded. This example uses the Linux amd64 build of `v0.2.1`:
 
 ```bash
 archive=detfer-v0.2.1-linux-amd64.tar.gz

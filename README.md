@@ -12,8 +12,10 @@ you do this kind of transfer often, you might find it useful too.
 
 ## Quickstart
 
-1. Download the Linux amd64 or arm64 binary from [GitHub Releases](https://github.com/ybchaabane/detfer/releases)
-   and [check the archive checksum](docs/release.md#install). To build from
+1. Download the Linux or macOS amd64 or arm64 controller binary from
+   [GitHub Releases](https://github.com/ybchaabane/detfer/releases) and
+   [check the archive checksum](docs/release.md#install). Executors still need
+   a Linux runtime; `setup --binary` must point at a Linux build. To build from
    source with Go 1.26 or newer, run
    `CGO_ENABLED=0 go install github.com/ybchaabane/detfer@latest`, or
    `CGO_ENABLED=0 go build -o detfer .` in a checkout.

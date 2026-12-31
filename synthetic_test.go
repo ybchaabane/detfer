@@ -42,6 +42,7 @@ while [ "$#" -gt 0 ]; do
   case "$1" in
     -T) shift ;;
     -S) socket=$2; shift 2 ;;
+    -v) shift ;;
     -o|-F|-p|-O) shift 2 ;;
     -M) master=1; shift ;;
     -f|-N) shift ;;
@@ -77,6 +78,7 @@ source_path=${1#*:}
 if [ "$dry_run" -eq 1 ]; then
   printf '>f+++++++++ payload\n'
 else
+  printf 'Authenticated to source ([127.0.0.1]:22).\n' >&2
   case "$source_path" in
     */retry-payload)
       if [ ! -e "$DETFER_SYNTH_HOME/retry-mark" ]; then

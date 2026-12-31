@@ -101,6 +101,61 @@ func TestRunLocalCopyAndVerification(t *testing.T) {
 	}
 }
 
+func TestRunWaitsForSecondHopAuthentication(t *testing.T) {
+	bin := t.TempDir()
+	script := filepath.Join(bin, "rsync")
+	body := "#!/bin/sh\n" +
+		"sleep 0.2\n" +
+		"printf 'Authenticated to alpha ([127.0.0.1]:22).\\n' >&2\n" +
+		"sleep 0.4\n" +
+		"printf 'transfer-output\\n'\n"
+	if err := os.WriteFile(script, []byte(body), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	jobs := store.New(t.TempDir())
+	id, err := store.NewID("gamma")
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	job := store.Job{ID: id, State: store.Submitted, Spec: protocol.TransferSpec{Engine: "rsync", Source: "alpha:/source", Destination: "/destination", ManagedConfig: "/home/u/config"}, CreatedAt: now, UpdatedAt: now}
+	if err := jobs.Create(job); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- (&Service{Store: jobs}).Run(context.Background(), id) }()
+	deadline := time.Now().Add(2 * time.Second)
+	var sawAuth, sawRunning bool
+	for time.Now().Before(deadline) {
+		got, err := jobs.Get(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.State == store.Authenticating {
+			sawAuth = true
+		}
+		if got.State == store.Running {
+			if !sawAuth {
+				t.Fatal("job became RUNNING before AUTHENTICATING")
+			}
+			sawRunning = true
+			break
+		}
+		if got.State == store.Completed || got.State == store.Failed {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if !sawRunning {
+		got, _ := jobs.Get(id)
+		t.Fatalf("job never reached RUNNING: %+v", got)
+	}
+}
+
 func TestRunDistinguishesAuthenticationFromTransportFailure(t *testing.T) {
 	for _, tc := range []struct {
 		name, stderr string

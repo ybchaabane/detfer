@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/ybchaabane/detfer/internal/engine/rsync"
@@ -82,9 +83,10 @@ func (s Service) Run(ctx context.Context, id string) error {
 	}
 	cmd := command.Exec(ctx)
 	process.DetachOnParentDeath(cmd)
-	progressOutput := &progressWriter{store: s.Store, id: id}
+	hop := newHopAuth()
+	progressOutput := &progressWriter{store: s.Store, id: id, hop: hop}
 	cmd.Stdout = progressOutput
-	stderrOutput := &logWriter{store: s.Store, id: id, stream: "stderr", captureDiagnostic: true}
+	stderrOutput := &logWriter{store: s.Store, id: id, stream: "stderr", captureDiagnostic: true, hop: hop, filterSSHDebug: !job.Spec.Local}
 	cmd.Stderr = stderrOutput
 	if err := cmd.Start(); err != nil {
 		err = errors.Join(err, closeSession())
@@ -92,10 +94,12 @@ func (s Service) Run(ctx context.Context, id string) error {
 		_, _ = s.Store.Update(id, func(j *store.Job) error { j.Error = err.Error(); j.UpdatedAt = time.Now(); return nil })
 		return s.transition(job, store.Failed, "rsync failed to start")
 	}
+	waitErr := make(chan error, 1)
+	go func() { waitErr <- cmd.Wait() }()
 	rsyncStart, alive, identityErr := process.Identity(cmd.Process.Pid)
 	if identityErr != nil || !alive {
 		_ = cmd.Process.Kill()
-		_ = cmd.Wait()
+		<-waitErr
 		if identityErr == nil {
 			identityErr = fmt.Errorf("rsync exited before its identity could be recorded")
 		}
@@ -107,17 +111,33 @@ func (s Service) Run(ctx context.Context, id string) error {
 		return nil
 	}); err != nil {
 		_ = cmd.Process.Kill()
-		_ = cmd.Wait()
+		<-waitErr
 		return errors.Join(err, closeSession())
 	}
-	job, _ = s.Store.Get(id)
-	if err := s.transition(job, store.Running, "rsync started"); err != nil {
-		_ = cmd.Process.Kill()
-		_ = cmd.Wait()
-		return errors.Join(err, closeSession())
+	waitForHop := !job.Spec.Local && session == nil
+	finished := false
+	if waitForHop {
+		select {
+		case <-hop.done:
+		case err = <-waitErr:
+			finished = true
+		}
 	}
-	err = cmd.Wait()
+	if !finished {
+		job, _ = s.Store.Get(id)
+		message := "rsync started"
+		if waitForHop {
+			message = "second-hop SSH authenticated"
+		}
+		if err := s.transition(job, store.Running, message); err != nil {
+			_ = cmd.Process.Kill()
+			<-waitErr
+			return errors.Join(err, closeSession())
+		}
+		err = <-waitErr
+	}
 	_ = progressOutput.Flush()
+	_ = stderrOutput.Flush()
 	if err != nil {
 		err = errors.Join(err, closeSession())
 	}
@@ -357,20 +377,51 @@ func (s Service) transition(job store.Job, to store.State, message string) error
 	return s.Store.AppendEvent(job.ID, store.Event{Time: time.Now(), Type: "state_change", From: from, To: to, Message: message})
 }
 
+type hopAuth struct {
+	once sync.Once
+	done chan struct{}
+}
+
+func newHopAuth() *hopAuth {
+	return &hopAuth{done: make(chan struct{})}
+}
+
+func (h *hopAuth) mark() {
+	if h == nil {
+		return
+	}
+	h.once.Do(func() { close(h.done) })
+}
+
+func sshAuthenticated(text string) bool {
+	return strings.Contains(text, "Authenticated to ") || strings.Contains(strings.ToLower(text), "authentication succeeded")
+}
+
+func sshDebugLine(line string) bool {
+	return strings.HasPrefix(line, "debug1:") || strings.HasPrefix(line, "debug2:") || strings.HasPrefix(line, "debug3:") || strings.HasPrefix(line, "Authenticated to ") || strings.HasPrefix(line, "OpenSSH_")
+}
+
 type logWriter struct {
 	store             *store.FileStore
 	id, stream        string
 	captureDiagnostic bool
+	filterSSHDebug    bool
 	diagnostic        []byte
+	pending           string
+	hop               *hopAuth
 }
 
 type progressWriter struct {
 	store   *store.FileStore
 	id      string
 	pending string
+	hop     *hopAuth
 }
 
 func (w *progressWriter) Write(p []byte) (int, error) {
+	if len(p) > 0 {
+		w.hop.mark()
+	}
 	if _, err := (&logWriter{store: w.store, id: w.id, stream: "stdout"}).Write(p); err != nil {
 		return 0, err
 	}
@@ -409,12 +460,45 @@ func (w *progressWriter) update(line string) {
 }
 
 func (w *logWriter) Write(p []byte) (int, error) {
-	if err := w.store.AppendLog(w.id, w.stream, p); err != nil {
-		return 0, err
-	}
 	if w.captureDiagnostic && len(w.diagnostic) < 64*1024 {
 		remaining := 64*1024 - len(w.diagnostic)
 		w.diagnostic = append(w.diagnostic, p[:min(len(p), remaining)]...)
 	}
+	if sshAuthenticated(string(p)) || sshAuthenticated(string(w.diagnostic)) {
+		w.hop.mark()
+	}
+	if !w.filterSSHDebug {
+		if err := w.store.AppendLog(w.id, w.stream, p); err != nil {
+			return 0, err
+		}
+		return len(p), nil
+	}
+	w.pending += string(p)
+	for {
+		index := strings.IndexByte(w.pending, '\n')
+		if index < 0 {
+			break
+		}
+		line := w.pending[:index+1]
+		w.pending = w.pending[index+1:]
+		if sshDebugLine(strings.TrimRight(line, "\r\n")) {
+			continue
+		}
+		if err := w.store.AppendLog(w.id, w.stream, []byte(line)); err != nil {
+			return 0, err
+		}
+	}
 	return len(p), nil
+}
+
+func (w *logWriter) Flush() error {
+	if w == nil || w.pending == "" {
+		return nil
+	}
+	line := w.pending
+	w.pending = ""
+	if w.filterSSHDebug && sshDebugLine(strings.TrimRight(line, "\r\n")) {
+		return nil
+	}
+	return w.store.AppendLog(w.id, w.stream, []byte(line))
 }

@@ -70,7 +70,7 @@ func RemotePullWithOptions(managedConfig, source, destination string, options Op
 		args = append(args, "--info=progress2")
 	}
 	args = appendFlags(args, options)
-	remoteShell := "ssh -F " + managedConfig + " -o BatchMode=yes"
+	remoteShell := "ssh -F " + managedConfig + " -o BatchMode=yes -v"
 	if options.ControlPath != "" {
 		remoteShell += " -S " + options.ControlPath + " -o ControlMaster=auto"
 	}

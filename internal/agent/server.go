@@ -149,7 +149,7 @@ func (s Server) submit(response protocol.Response, raw any) protocol.Response {
 func (s Server) startWorker(job store.Job) (store.Job, error) {
 	startErr := s.launch(job)
 	if startErr == nil {
-		// The RPC keeps the forwarded agent alive until the worker starts rsync.
+		// The RPC keeps the forwarded agent alive until second-hop SSH authenticates.
 		startErr = s.waitForWorkerReady(job.ID)
 	}
 	current, err := s.Store.Get(job.ID)
@@ -374,10 +374,6 @@ func (s Server) waitForWorkerReady(id string) error {
 			return err
 		}
 		if job.State == store.Running || job.State == store.Verifying || job.State == store.Completed || job.State == store.Failed || job.State == store.AuthRequired {
-			// Give the child a short grace period after Start so the forwarded
-			// agent can complete the inner SSH authentication before the RPC
-			// channel is allowed to close.
-			time.Sleep(750 * time.Millisecond)
 			return nil
 		}
 		time.Sleep(50 * time.Millisecond)

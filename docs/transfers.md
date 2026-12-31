@@ -39,6 +39,8 @@ authentication-required job can still be retried so its partial transfer can
 resume.
 
 Submit and dry-run check that the executor runtime advertises `job.submit`.
+A cross-node submit keeps the forwarded agent until the worker reports that
+second-hop SSH has authenticated. The job stays `AUTHENTICATING` until then.
 `cp` also accepts a small set of rsync options: `--exclude PATTERN` (repeatable),
 `--bwlimit RATE`, `--compress`, and `--checksum`. Other rsync flags are not
 passed through. These options require a runtime that advertises

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -143,6 +144,30 @@ func TestFormatJobLineIncludesProgressAndError(t *testing.T) {
 	got = formatJobLine(job)
 	if !strings.Contains(got, "rsync failed") {
 		t.Fatalf("failed job line = %q", got)
+	}
+}
+
+type jobGetRunner struct{ job store.Job }
+
+func (r jobGetRunner) Run(_ context.Context, command process.Command) (process.Result, error) {
+	var request protocol.Request
+	if err := json.Unmarshal(command.Stdin, &request); err != nil {
+		return process.Result{}, err
+	}
+	if request.Method != "job.get" {
+		return process.Result{}, fmt.Errorf("unexpected RPC method %s", request.Method)
+	}
+	result, _ := json.Marshal(r.job)
+	response, _ := json.Marshal(protocol.Response{Result: result})
+	return process.Result{Stdout: response}, nil
+}
+
+func TestWaitTimeoutLeavesARunningJob(t *testing.T) {
+	job := store.Job{ID: "gamma:one", State: store.Running}
+	client := agent.Client{Runner: jobGetRunner{job: job}}
+	got, timedOut := waitJob(client, model.Node{Name: "gamma"}, store.Job{ID: job.ID}, false, 20*time.Millisecond)
+	if !timedOut || got.State != store.Running {
+		t.Fatalf("wait = %+v timedOut=%t", got, timedOut)
 	}
 }
 

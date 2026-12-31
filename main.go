@@ -457,7 +457,7 @@ func runCopy(args []string) {
 	}
 	if *jsonOut {
 		if *foreground {
-			job = waitJob(client, executor, job, true)
+			job, _ = waitJob(client, executor, job, true, 0)
 		}
 		emit(job)
 		return
@@ -466,7 +466,7 @@ func runCopy(args []string) {
 		fmt.Printf("%s\n", job.ID)
 		return
 	}
-	job = waitJob(client, executor, job, true)
+	job, _ = waitJob(client, executor, job, true, 0)
 	if job.State != store.Completed {
 		os.Exit(1)
 	}
@@ -926,13 +926,26 @@ func runWait(args []string) {
 	fs := flag.NewFlagSet("wait", flag.ExitOnError)
 	jsonOut := fs.Bool("json", false, "emit JSON")
 	notify := fs.Bool("notify", false, "send a desktop notification when the job finishes")
-	_ = fs.Parse(flagsFirst(args))
+	timeout := fs.Duration("timeout", 0, "stop waiting after this duration and leave the job running")
+	_ = fs.Parse(flagsFirst(args, "--timeout"))
 	if fs.NArg() != 1 {
 		fatal(errors.New("wait requires JOB"))
 	}
+	if *timeout < 0 {
+		fatal(errors.New("--timeout must be positive"))
+	}
 	c := loadConfig()
 	client, node := clientForJob(c, fs.Arg(0))
-	job := waitJob(client, node, store.Job{ID: fs.Arg(0)}, false)
+	job, timedOut := waitJob(client, node, store.Job{ID: fs.Arg(0)}, false, *timeout)
+	if timedOut {
+		if *jsonOut {
+			emit(job)
+		} else {
+			printJob(job)
+		}
+		fmt.Fprintln(os.Stderr, "wait timed out; job is still running")
+		os.Exit(1)
+	}
 	if *notify {
 		notifyJob(job)
 	}
@@ -1035,7 +1048,11 @@ func readLog(client agent.Client, node model.Node, id, stream string, offset int
 	}
 	return chunk
 }
-func waitJob(client agent.Client, node model.Node, job store.Job, show bool) store.Job {
+func waitJob(client agent.Client, node model.Node, job store.Job, show bool, timeout time.Duration) (store.Job, bool) {
+	var deadline time.Time
+	if timeout > 0 {
+		deadline = time.Now().Add(timeout)
+	}
 	for {
 		response, err := client.Call(context.Background(), node, protocol.Request{RequestID: fmt.Sprintf("%d", time.Now().UnixNano()), Method: "job.get", Params: map[string]string{"job_id": job.ID}})
 		if err != nil {
@@ -1048,7 +1065,10 @@ func waitJob(client agent.Client, node model.Node, job store.Job, show bool) sto
 			fmt.Fprintf(os.Stderr, "%s %s\n", job.ID, job.State)
 		}
 		if terminal(job.State) {
-			return job
+			return job, false
+		}
+		if !deadline.IsZero() && !time.Now().Before(deadline) {
+			return job, true
 		}
 		time.Sleep(500 * time.Millisecond)
 	}

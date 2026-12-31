@@ -73,12 +73,15 @@ detfer status JOB
 detfer status JOB --json
 detfer wait JOB
 detfer wait JOB --notify
+detfer wait JOB --timeout 5m
 detfer tui --executor gamma
 ```
 
 `wait` polls until the job reaches a terminal state and exits nonzero unless
-the job completed. `--notify` sends a desktop notification with `notify-send`
-on Linux or Notification Center on macOS when those tools are available.
+the job completed. `--timeout DURATION` stops waiting after that duration,
+prints the current job, exits nonzero, and leaves the job running. `--notify`
+sends a desktop notification with `notify-send` on Linux or Notification
+Center on macOS when those tools are available. A timeout does not notify.
 
 Without `--executor`, `jobs` and the TUI query nodes marked `executor = true`
 in the local config. `jobs --json` returns an object with `jobs` and `errors`

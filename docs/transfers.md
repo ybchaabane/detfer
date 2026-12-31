@@ -36,6 +36,7 @@ the destination exists. A failed, interrupted, cancelled, or
 authentication-required job can still be retried so its partial transfer can
 resume.
 
+Submit and dry-run check that the executor runtime advertises `job.submit`.
 `cp` also accepts a small set of rsync options: `--exclude PATTERN` (repeatable),
 `--bwlimit RATE`, `--compress`, and `--checksum`. Other rsync flags are not
 passed through. These options require a runtime that advertises

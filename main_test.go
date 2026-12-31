@@ -110,6 +110,13 @@ func TestVerificationRequiresRemoteCapability(t *testing.T) {
 	}
 }
 
+func TestOrdinarySubmitRequiresJobSubmitCapability(t *testing.T) {
+	got := transferCapabilities(protocol.TransferSpec{})
+	if len(got) != 1 || got[0] != "job.submit" {
+		t.Fatalf("ordinary submit capabilities = %v", got)
+	}
+}
+
 func TestLocalRouteRequiresRemoteCapability(t *testing.T) {
 	node := model.Node{Name: "executor"}
 	client := agent.Client{Runner: handshakeRunner{}}

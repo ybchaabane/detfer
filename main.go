@@ -588,7 +588,15 @@ func buildTransfer(ctx context.Context, c config.Config, source, destination str
 	options.DestinationRoot = destLoc.Root
 	options.DestinationPath = route.Destination.Path
 	client := agent.Client{Runner: process.OSRunner{}, AgentPath: path.Join(home, ".local/bin/detfer")}
-	required := []string{}
+	required := transferCapabilities(options)
+	if err := requireCapabilities(ctx, client, executor, required); err != nil {
+		return agent.Client{}, model.Node{}, model.Route{}, protocol.TransferSpec{}, err
+	}
+	return client, executor, route, options, nil
+}
+
+func transferCapabilities(options protocol.TransferSpec) []string {
+	required := []string{"job.submit"}
 	if options.Local {
 		required = append(required, "transfer.local")
 	}
@@ -601,12 +609,7 @@ func buildTransfer(ctx context.Context, c config.Config, source, destination str
 	if len(options.Exclude) > 0 || options.BWLimit != "" || options.Compress || options.Checksum {
 		required = append(required, "transfer.rsync.flags")
 	}
-	if len(required) > 0 {
-		if err := requireCapabilities(ctx, client, executor, required); err != nil {
-			return agent.Client{}, model.Node{}, model.Route{}, protocol.TransferSpec{}, err
-		}
-	}
-	return client, executor, route, options, nil
+	return required
 }
 
 func requireVerificationCapability(ctx context.Context, client agent.Client, executor model.Node) error {

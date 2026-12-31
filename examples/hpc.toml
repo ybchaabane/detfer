@@ -1,0 +1,21 @@
+# See docs/configuration.md. Replace aliases and roots before use.
+
+[nodes.cluster-a]
+ssh = "cluster-a-login"
+forward_agent = true
+executor = true
+public_key = "~/.ssh/id_ed25519_cluster_a.pub"
+
+[nodes.cluster-b]
+ssh = "cluster-b-login"
+public_key = "~/.ssh/id_ed25519_cluster_b.pub"
+
+[locations.cluster-a-project]
+type = "filesystem"
+node = "cluster-a"
+root = "$PROJECT/runs"
+
+[locations.cluster-b-work]
+type = "filesystem"
+node = "cluster-b"
+root = "$WORK/datasets"

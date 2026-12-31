@@ -1,0 +1,20 @@
+# See docs/configuration.md. Replace aliases and roots before use.
+
+[nodes.linux-store]
+ssh = "linux-store"
+forward_agent = true
+executor = true
+
+[nodes.nas]
+ssh = "nas"
+public_key = "~/.ssh/id_ed25519_nas.pub"
+
+[locations.linux-inbox]
+type = "filesystem"
+node = "linux-store"
+root = "/srv/inbox"
+
+[locations.nas-share]
+type = "filesystem"
+node = "nas"
+root = "/share/data"

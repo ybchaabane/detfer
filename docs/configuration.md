@@ -1,8 +1,10 @@
 # Configuration
 
 Create a starter file with `detfer config init`, then validate it with
-`detfer config check`. The default path is `~/.config/detfer/config.toml`, or
-`$DETFER_CONFIG` when that variable is set.
+`detfer config check`. `$DETFER_CONFIG` overrides the default path. Otherwise
+the file is `$XDG_CONFIG_HOME/detfer/config.toml` or `~/.config/detfer/config.toml`
+on Linux, and `~/Library/Application Support/detfer/config.toml` on macOS.
+`detfer config` prints the path in use.
 
 The configuration is TOML with separate node and location definitions.
 `detfer` reads the subset used by this file: `[nodes.name]` and
@@ -99,3 +101,127 @@ arguments; they are never evaluated as a shell command.
 Environment variables are intentionally supported for filesystem roots, not
 for arbitrary source or destination text. Paths supplied after the location
 name remain ordinary relative paths.
+
+## Example configurations
+
+These examples use placeholder SSH aliases and paths. Matching files are in
+[`examples/`](../examples/). Replace aliases and roots with values that
+already work from the controller. The destination node is the executor and
+must be Linux. `doctor` expands each location root on its owning host, so
+HPC variables such as `$PROJECT` must be set there.
+
+### HPC cluster
+
+Use the cluster SSH alias that reaches a login node. Prefer project or work
+roots that the destination can write. The destination needs `forward_agent`
+when it pulls from another cluster.
+
+```toml
+[nodes.cluster-a]
+ssh = "cluster-a-login"
+forward_agent = true
+executor = true
+public_key = "~/.ssh/id_ed25519_cluster_a.pub"
+
+[nodes.cluster-b]
+ssh = "cluster-b-login"
+public_key = "~/.ssh/id_ed25519_cluster_b.pub"
+
+[locations.cluster-a-project]
+type = "filesystem"
+node = "cluster-a"
+root = "$PROJECT/runs"
+
+[locations.cluster-b-work]
+type = "filesystem"
+node = "cluster-b"
+root = "$WORK/datasets"
+```
+
+```bash
+detfer setup cluster-a --targets cluster-a,cluster-b --binary ./detfer-linux
+detfer doctor cluster-a --targets cluster-a,cluster-b
+detfer cp --dry-run cluster-b-work:run42 cluster-a-project:run42
+```
+
+### Storage server
+
+A Linux storage host can be the executor for pulls from another server.
+
+```toml
+[nodes.store]
+ssh = "store.example"
+forward_agent = true
+executor = true
+public_key = "~/.ssh/id_ed25519_store.pub"
+
+[nodes.files]
+ssh = "files.example"
+public_key = "~/.ssh/id_ed25519_files.pub"
+
+[locations.store-archive]
+type = "filesystem"
+node = "store"
+root = "/srv/archive"
+
+[locations.files-home]
+type = "filesystem"
+node = "files"
+root = "/srv/share"
+```
+
+### NAS
+
+A NAS can be a source when it offers SSH, rsync, and the other source tools
+listed in the README. Many NAS appliances are not Linux executors: `setup`
+requires a Linux destination with `flock`. Pull from the NAS onto a Linux
+executor instead of installing the runtime on the appliance.
+
+```toml
+[nodes.linux-store]
+ssh = "linux-store"
+forward_agent = true
+executor = true
+
+[nodes.nas]
+ssh = "nas"
+public_key = "~/.ssh/id_ed25519_nas.pub"
+
+[locations.linux-inbox]
+type = "filesystem"
+node = "linux-store"
+root = "/srv/inbox"
+
+[locations.nas-share]
+type = "filesystem"
+node = "nas"
+root = "/share/data"
+```
+
+### Same machine
+
+Two locations on one Linux host need only the controller-to-executor SSH
+connection. Agent forwarding is unnecessary. The controller may still be a
+different machine, including macOS. The executor itself must be Linux.
+
+```toml
+[nodes.workstation]
+ssh = "workstation"
+executor = true
+
+[locations.scratch]
+type = "filesystem"
+node = "workstation"
+root = "/scratch/user"
+
+[locations.archive]
+type = "filesystem"
+node = "workstation"
+root = "/archive/user"
+```
+
+```bash
+detfer setup workstation --local-only --binary ./detfer-linux
+detfer doctor workstation --local-only
+detfer cp scratch:run42 archive:run42
+```

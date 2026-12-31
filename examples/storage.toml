@@ -1,0 +1,21 @@
+# See docs/configuration.md. Replace aliases and roots before use.
+
+[nodes.store]
+ssh = "store.example"
+forward_agent = true
+executor = true
+public_key = "~/.ssh/id_ed25519_store.pub"
+
+[nodes.files]
+ssh = "files.example"
+public_key = "~/.ssh/id_ed25519_files.pub"
+
+[locations.store-archive]
+type = "filesystem"
+node = "store"
+root = "/srv/archive"
+
+[locations.files-home]
+type = "filesystem"
+node = "files"
+root = "/srv/share"

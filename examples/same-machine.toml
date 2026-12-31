@@ -1,0 +1,15 @@
+# See docs/configuration.md. Replace aliases and roots before use.
+
+[nodes.workstation]
+ssh = "workstation"
+executor = true
+
+[locations.scratch]
+type = "filesystem"
+node = "workstation"
+root = "/scratch/user"
+
+[locations.archive]
+type = "filesystem"
+node = "workstation"
+root = "/archive/user"

@@ -1,6 +1,7 @@
 package store
 
 import (
+	"bytes"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -264,6 +265,54 @@ func (s *FileStore) ReadLog(id, stream string, offset int64, limit int) ([]byte,
 		return nil, offset, err
 	}
 	return b[:n], offset + int64(n), nil
+}
+
+// ReadLogTail returns the last limit bytes of a stream. When the window starts
+// mid-line, the partial first line is dropped if a later newline is present.
+func (s *FileStore) ReadLogTail(id, stream string, limit int) ([]byte, int64, int64, error) {
+	d, err := s.dir(id)
+	if err != nil {
+		return nil, 0, 0, err
+	}
+	if stream != "stdout" && stream != "stderr" {
+		return nil, 0, 0, fmt.Errorf("invalid log stream %q", stream)
+	}
+	f, err := os.Open(filepath.Join(d, stream+".log"))
+	if err != nil {
+		return nil, 0, 0, err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return nil, 0, 0, err
+	}
+	if limit <= 0 || limit > 64*1024 {
+		limit = 64 * 1024
+	}
+	size := info.Size()
+	start := size - int64(limit)
+	if start < 0 {
+		start = 0
+	}
+	if start > 0 {
+		peek := make([]byte, limit)
+		n, err := f.ReadAt(peek, start)
+		if err != nil && err.Error() != "EOF" {
+			return nil, 0, 0, err
+		}
+		if i := bytes.IndexByte(peek[:n], '\n'); i >= 0 && i+1 < n {
+			start += int64(i + 1)
+		}
+	}
+	if _, err := f.Seek(start, 0); err != nil {
+		return nil, 0, 0, err
+	}
+	b := make([]byte, limit)
+	n, err := f.Read(b)
+	if err != nil && err.Error() != "EOF" {
+		return nil, 0, 0, err
+	}
+	return b[:n], start, start + int64(n), nil
 }
 func atomicJSON(path string, value any) error {
 	b, err := json.MarshalIndent(value, "", "  ")

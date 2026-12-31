@@ -2,6 +2,7 @@ package store
 
 import (
 	"os"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -29,6 +30,26 @@ func TestStoreRoundTripAndEvents(t *testing.T) {
 func TestStoreRejectsTraversal(t *testing.T) {
 	if _, err := New(t.TempDir()).Get("../bad"); err == nil {
 		t.Fatal("expected invalid id")
+	}
+}
+
+func TestReadLogTailReturnsTheEndAndDropsAPartialFirstLine(t *testing.T) {
+	s := New(t.TempDir())
+	id, _ := NewID("executor")
+	now := time.Now()
+	if err := s.Create(Job{ID: id, State: Running, CreatedAt: now, UpdatedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	body := strings.Repeat("old-line\n", 20) + "keep-me\nend\n"
+	if err := s.AppendLog(id, "stdout", []byte(body)); err != nil {
+		t.Fatal(err)
+	}
+	data, start, next, err := s.ReadLogTail(id, "stdout", 16)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if start == 0 || next != int64(len(body)) || string(data) != "keep-me\nend\n" {
+		t.Fatalf("tail = %q start=%d next=%d", data, start, next)
 	}
 }
 

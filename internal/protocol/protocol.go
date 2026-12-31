@@ -121,11 +121,14 @@ type LogRead struct {
 	Stream string `json:"stream"`
 	Offset int64  `json:"offset"`
 	Limit  int    `json:"limit"`
+	Tail   bool   `json:"tail,omitempty"`
 }
 type LogChunk struct {
 	Data       string `json:"data"`
+	Offset     int64  `json:"offset,omitempty"`
 	NextOffset int64  `json:"next_offset"`
 	EOF        bool   `json:"eof"`
+	Truncated  bool   `json:"truncated,omitempty"`
 }
 
 func Write(w io.Writer, value any) error {

@@ -56,7 +56,7 @@ func (s Server) handle(request protocol.Request) protocol.Response {
 	}
 	switch request.Method {
 	case "protocol.handshake":
-		return result(response, protocol.Handshake{Version: s.Version, ProtocolMajor: protocol.Major, ProtocolMinor: protocol.Minor, Capabilities: []string{"protocol.handshake", "endpoint.probe", "transfer.preview", "transfer.preview.page", "transfer.local", "transfer.verify.sha256", "transfer.rsync.flags", "job.submit", "job.list", "job.get", "job.cancel", "job.retry", "job.gc", "job.prune", "log.read"}})
+		return result(response, protocol.Handshake{Version: s.Version, ProtocolMajor: protocol.Major, ProtocolMinor: protocol.Minor, Capabilities: []string{"protocol.handshake", "endpoint.probe", "transfer.preview", "transfer.preview.page", "transfer.local", "transfer.verify.sha256", "transfer.rsync.flags", "job.submit", "job.list", "job.get", "job.cancel", "job.retry", "job.gc", "job.prune", "log.read", "log.tail"}})
 	case "endpoint.probe":
 		return result(response, map[string]any{"ready": true})
 	case "transfer.preview":
@@ -817,11 +817,24 @@ func (s Server) readLog(response protocol.Response, params any) protocol.Respons
 	if err := json.Unmarshal(b, &p); err != nil || p.JobID == "" {
 		return errorResponse(response, "job_id is required")
 	}
-	data, next, err := s.Store.ReadLog(p.JobID, p.Stream, p.Offset, p.Limit)
+	var (
+		data  []byte
+		start = p.Offset
+		next  int64
+	)
+	if p.Tail {
+		data, start, next, err = s.Store.ReadLogTail(p.JobID, p.Stream, p.Limit)
+	} else {
+		data, next, err = s.Store.ReadLog(p.JobID, p.Stream, p.Offset, p.Limit)
+	}
 	if err != nil {
 		return errorResponse(response, err.Error())
 	}
-	return result(response, protocol.LogChunk{Data: string(data), NextOffset: next, EOF: len(data) == 0})
+	chunk := protocol.LogChunk{Data: string(data), Offset: start, NextOffset: next, EOF: len(data) == 0}
+	if job, getErr := s.Store.Get(p.JobID); getErr == nil {
+		chunk.Truncated = job.LogTruncated
+	}
+	return result(response, chunk)
 }
 func errorResponse(response protocol.Response, message string) protocol.Response {
 	response.Error = message

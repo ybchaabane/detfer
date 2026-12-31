@@ -58,6 +58,31 @@ func TestServeHandshake(t *testing.T) {
 	}
 }
 
+func TestLogReadTailReturnsTheEndAndTruncationFlag(t *testing.T) {
+	root := t.TempDir()
+	jobs := store.New(root)
+	id, _ := store.NewID("gamma")
+	now := time.Now()
+	if err := jobs.Create(store.Job{ID: id, Executor: "gamma", State: store.Running, CreatedAt: now, UpdatedAt: now, LogTruncated: true}); err != nil {
+		t.Fatal(err)
+	}
+	body := strings.Repeat("old-line\n", 20) + "keep-me\nend\n"
+	if err := jobs.AppendLog(id, "stdout", []byte(body)); err != nil {
+		t.Fatal(err)
+	}
+	response := (Server{Store: jobs}).handle(protocol.Request{ProtocolMajor: 1, Method: "log.read", Params: protocol.LogRead{JobID: id, Stream: "stdout", Limit: 16, Tail: true}})
+	if response.Error != "" {
+		t.Fatal(response.Error)
+	}
+	var chunk protocol.LogChunk
+	if err := json.Unmarshal(response.Result, &chunk); err != nil {
+		t.Fatal(err)
+	}
+	if chunk.Data != "keep-me\nend\n" || chunk.Offset == 0 || !chunk.Truncated {
+		t.Fatalf("tail chunk = %+v", chunk)
+	}
+}
+
 func TestSubmitCreatesPersistedJob(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("DETFER_TEST_STORE", root)

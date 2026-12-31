@@ -98,6 +98,10 @@ while the view stays open. Press `f` to
 cycle the all, active, failed, and completed filters. `c` cancels and `R`
 retries the selected job after an explicit confirmation. Press `q` to leave.
 
+The logs view shows the last 64 KiB of stdout and stderr and refreshes that
+tail while it stays open. If the store stopped recording at 10 MiB, the view
+says the log was truncated.
+
 Press `n` to start a transfer. Enter `LOCATION:path` for the source and
 destination, use Tab to move between fields, and Space to toggle overwrite,
 contents, or SHA-256 verification. Space remains ordinary text in a path field.

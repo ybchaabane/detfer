@@ -141,15 +141,28 @@ func (b RemoteBackend) Retry(ctx context.Context, id string) (store.Job, error) 
 }
 func (b RemoteBackend) Logs(ctx context.Context, id string) (string, error) {
 	var out string
+	truncated := false
 	for _, stream := range []string{"stdout", "stderr"} {
 		var chunk protocol.LogChunk
-		err := b.call(ctx, "log.read", protocol.LogRead{JobID: id, Stream: stream, Limit: 64 * 1024}, &chunk)
+		err := b.call(ctx, "log.read", protocol.LogRead{JobID: id, Stream: stream, Limit: 64 * 1024, Tail: true}, &chunk)
 		if err != nil {
 			return "", err
 		}
-		if chunk.Data != "" {
+		truncated = truncated || chunk.Truncated
+		if chunk.Data == "" {
+			continue
+		}
+		if chunk.Offset > 0 {
+			out += fmt.Sprintf("[%s, last 64 KiB]\n%s", stream, chunk.Data)
+		} else {
 			out += fmt.Sprintf("[%s]\n%s", stream, chunk.Data)
 		}
+	}
+	if truncated {
+		if out != "" && !strings.HasSuffix(out, "\n") {
+			out += "\n"
+		}
+		out += "The store truncated this log at 10 MiB.\n"
 	}
 	return out, nil
 }

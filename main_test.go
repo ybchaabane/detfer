@@ -309,4 +309,9 @@ func TestTransferCapabilitiesIncludeSelectedFlags(t *testing.T) {
 	if strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("capabilities = %v", got)
 	}
+	got = transferCapabilities(protocol.TransferSpec{Push: true, Verify: true})
+	want = []string{"job.submit", "transfer.push", "transfer.verify.sha256"}
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Fatalf("capabilities = %v", got)
+	}
 }

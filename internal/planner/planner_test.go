@@ -44,6 +44,40 @@ func TestPlanSelectsLocalRouteOnSameNode(t *testing.T) {
 	}
 }
 
+func TestPlanSelectsSourcePushWhenOnlySourceIsExecutor(t *testing.T) {
+	c := config.Config{Nodes: map[string]model.Node{
+		"alpha": {Name: "alpha", SSH: "alpha", Executor: true, ForwardAgent: true},
+		"gamma": {Name: "gamma", SSH: "gamma"},
+	}, Locations: map[string]model.Location{
+		"alpha-work":    {Name: "alpha-work", Type: model.Filesystem, Node: "alpha", Root: "/work"},
+		"gamma-project": {Name: "gamma-project", Type: model.Filesystem, Node: "gamma", Root: "/project"},
+	}}
+	route, err := Plan(c, "alpha-work:run42", "gamma-project:run42")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if route.Executor != "alpha" || route.Direction != model.Push || route.Relay {
+		t.Fatalf("unexpected route: %+v", route)
+	}
+}
+
+func TestPlanKeepsDestinationPullWhenDestinationIsExecutor(t *testing.T) {
+	c := config.Config{Nodes: map[string]model.Node{
+		"alpha": {Name: "alpha", SSH: "alpha", Executor: true, ForwardAgent: true},
+		"gamma": {Name: "gamma", SSH: "gamma", Executor: true, ForwardAgent: true},
+	}, Locations: map[string]model.Location{
+		"alpha-work":    {Name: "alpha-work", Type: model.Filesystem, Node: "alpha", Root: "/work"},
+		"gamma-project": {Name: "gamma-project", Type: model.Filesystem, Node: "gamma", Root: "/project"},
+	}}
+	route, err := Plan(c, "alpha-work:run42", "gamma-project:run42")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if route.Executor != "gamma" || route.Direction != model.Pull {
+		t.Fatalf("unexpected route: %+v", route)
+	}
+}
+
 func TestPlanRejectsMissingNodeAndForwarding(t *testing.T) {
 	c := config.Config{
 		Nodes: map[string]model.Node{"gamma": {Name: "gamma", SSH: "gamma"}},

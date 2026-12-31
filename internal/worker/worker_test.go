@@ -205,6 +205,29 @@ func TestRecheckSourceRejectsAChangedRemotePath(t *testing.T) {
 	}
 }
 
+func TestResolvePathsPushKeepsRemoteDestination(t *testing.T) {
+	root := t.TempDir()
+	source := filepath.Join(root, "payload")
+	if err := os.WriteFile(source, []byte("payload"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	gotSource, destination, err := ResolvePaths(protocol.TransferSpec{
+		Push:            true,
+		Source:          source,
+		Destination:     "gamma:/project/copied",
+		SourceRoot:      root,
+		SourcePath:      "payload",
+		DestinationRoot: "/project",
+		DestinationPath: "copied",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotSource != source || destination != "gamma:/project/copied" {
+		t.Fatalf("resolved paths = %q and %q", gotSource, destination)
+	}
+}
+
 func TestResolvePathsExpandsExecutorEnvironment(t *testing.T) {
 	t.Setenv("PROJECT", "/project/example")
 	source, destination, err := ResolvePaths(protocol.TransferSpec{

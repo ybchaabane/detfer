@@ -180,6 +180,61 @@ func TestSSHProxyJumpPull(t *testing.T) {
 	}
 }
 
+func TestSSHSourcePush(t *testing.T) {
+	lab := startSSHLab(t)
+	userKey := filepath.Join(lab.controllerHome, ".ssh", "id_ed25519")
+	cfg := fmt.Sprintf(`[nodes.gamma]
+ssh = "gamma"
+public_key = "%s"
+
+[nodes.alpha]
+ssh = "alpha"
+forward_agent = true
+executor = true
+public_key = "%s"
+
+[locations.gamma-project]
+type = "filesystem"
+node = "gamma"
+root = "%s"
+
+[locations.alpha-work]
+type = "filesystem"
+node = "alpha"
+root = "%s"
+`, userKey+".pub", userKey+".pub", lab.destinationRoot, lab.sourceRoot)
+	configPath := filepath.Join(lab.controllerHome, "config.toml")
+	if err := os.WriteFile(configPath, []byte(cfg), 0600); err != nil {
+		t.Fatal(err)
+	}
+	lab.run(t, "setup", "alpha", "--targets", "alpha,gamma", "--binary", lab.binary)
+	lab.run(t, "doctor", "alpha", "--targets", "alpha,gamma")
+
+	payload := []byte("source push payload\n")
+	if err := os.WriteFile(filepath.Join(lab.sourceRoot, "payload"), payload, 0600); err != nil {
+		t.Fatal(err)
+	}
+	preview := lab.run(t, "cp", "--dry-run", "alpha-work:payload", "gamma-project:copied")
+	if !bytes.Contains(preview, []byte("added")) && !bytes.Contains(preview, []byte("payload")) {
+		t.Fatalf("unexpected preview: %s", preview)
+	}
+	var submitted store.Job
+	if err := json.Unmarshal(lab.run(t, "cp", "--verify", "--json", "alpha-work:payload", "gamma-project:copied"), &submitted); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(submitted.ID, "alpha:") {
+		t.Fatalf("push job ran on the wrong executor: %+v", submitted)
+	}
+	job := lab.wait(t, submitted.ID)
+	if job.State != store.Completed || job.Verification == nil || job.Verification.Files != 1 {
+		t.Fatalf("push job = %+v", job)
+	}
+	copied, err := os.ReadFile(filepath.Join(lab.destinationRoot, "copied"))
+	if err != nil || !bytes.Equal(copied, payload) {
+		t.Fatalf("copied bytes = %q, err = %v", copied, err)
+	}
+}
+
 type sshLab struct {
 	root, bin, controllerHome, sourceHome, executorHome, jumpHome string
 	sourceRoot, destinationRoot, scratchRoot                      string

@@ -18,6 +18,40 @@ func (r localSourceRunner) Run(ctx context.Context, command process.Command) (pr
 	})
 }
 
+type localPushRunner struct{}
+
+func (localPushRunner) Run(ctx context.Context, command process.Command) (process.Result, error) {
+	if n := len(command.Args); n >= 3 && command.Args[n-3] == "test" && command.Args[n-2] == "-d" {
+		return (process.OSRunner{}).Run(ctx, process.Command{Program: "test", Args: []string{"-d", command.Args[n-1]}})
+	}
+	path := command.Args[len(command.Args)-1]
+	path = strings.TrimPrefix(path, "'")
+	path = strings.TrimSuffix(path, "'")
+	return (process.OSRunner{}).Run(ctx, process.Command{Program: "sh", Args: []string{"-s", "--", path}, Stdin: command.Stdin})
+}
+
+func TestComparePushMatchesLocalDestination(t *testing.T) {
+	root := t.TempDir()
+	source := filepath.Join(root, "payload")
+	destination := filepath.Join(root, "copied")
+	if err := os.WriteFile(source, []byte("payload"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(destination, []byte("payload"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	summary, err := ComparePush(context.Background(), localPushRunner{}, "/unused/config", source, "gamma:"+destination, false, "")
+	if err != nil || summary.Files != 1 {
+		t.Fatalf("summary = %+v, error = %v", summary, err)
+	}
+	if err := os.WriteFile(destination, []byte("changed"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ComparePush(context.Background(), localPushRunner{}, "/unused/config", source, "gamma:"+destination, false, ""); err == nil || !strings.Contains(err.Error(), "mismatch") {
+		t.Fatalf("expected hash mismatch, got %v", err)
+	}
+}
+
 func TestDirectoryManifestMatchesContentAndSymlinks(t *testing.T) {
 	root := t.TempDir()
 	source := filepath.Join(root, "source")

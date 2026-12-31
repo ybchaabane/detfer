@@ -35,6 +35,13 @@ func TestRemotePullOptions(t *testing.T) {
 	}
 }
 
+func TestRemotePushKeepsPathsOutOfSSHOption(t *testing.T) {
+	c := RemotePushWithOptions("/home/u/.config/detfer/ssh/config", "/work/a b", "gamma:/project/a b", Options{})
+	if c.Program != "rsync" || c.Args[4] != "ssh -F /home/u/.config/detfer/ssh/config -o BatchMode=yes" || c.Args[6] != "/work/a b" || c.Args[7] != "gamma:/project/a b" {
+		t.Fatalf("unexpected command: %#v", c)
+	}
+}
+
 func TestAllowlistedFlagsArePassedAsArguments(t *testing.T) {
 	c := LocalCopyWithOptions("/data/source", "/data/destination", Options{Exclude: []string{"*.tmp", "cache/"}, BWLimit: "10m", Compress: true, Checksum: true})
 	joined := strings.Join(c.Args, " ")

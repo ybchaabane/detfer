@@ -2,9 +2,11 @@
 
 Create a starter file with `detfer config init`, then validate it with
 `detfer config check`. `$DETFER_CONFIG` overrides the default path. Otherwise
-the file is `$XDG_CONFIG_HOME/detfer/config.toml` or `~/.config/detfer/config.toml`
-on Linux, and `~/Library/Application Support/detfer/config.toml` on macOS.
-`detfer config` prints the path in use.
+the file is `$XDG_CONFIG_HOME/detfer/config.toml` or
+`~/.config/detfer/config.toml` on both Linux and macOS. `detfer config`
+prints the path in use. On macOS, if that file is absent and
+`~/Library/Application Support/detfer/config.toml` exists, detfer keeps
+using the older file.
 
 The configuration is TOML with separate node and location definitions.
 `detfer` reads the subset used by this file: `[nodes.name]` and

@@ -37,12 +37,12 @@ you do this kind of transfer often, you might find it useful too.
    macOS is a controller binary; build or download a Linux binary for
    `setup --binary`.
 2. Run `./detfer config init`. Edit the path printed by that command,
-   replacing the SSH aliases and filesystem roots with your own. On Linux the
-   default is `~/.config/detfer/config.toml`. On macOS it is
-   `~/Library/Application Support/detfer/config.toml`. `$DETFER_CONFIG`
-   overrides the default. The commands below use the example's node and
-   location names. See the [configuration guide](docs/configuration.md) for
-   options and examples. Then run `./detfer config check`.
+   replacing the SSH aliases and filesystem roots with your own. The default
+   is `~/.config/detfer/config.toml`, or `$XDG_CONFIG_HOME/detfer/config.toml`
+   when that variable is set. `$DETFER_CONFIG` overrides the default. The
+   commands below use the example's node and location names. See the
+   [configuration guide](docs/configuration.md) for options and examples.
+   Then run `./detfer config check`.
 3. Check that the SSH aliases work from your controller and that their verified
    host keys are in `~/.ssh/known_hosts`. The destination needs Linux, rsync,
    and `flock`. A cross-node copy also needs OpenSSH, rsync, GNU `find`,

@@ -27,10 +27,10 @@ On macOS, verify with `shasum -a 256 -c` instead of `sha256sum -c`. A macOS
 controller also needs a Linux archive that matches the executor architecture;
 `setup --binary` uploads that Linux build.
 
-Run `detfer config` to print the config path. On Linux the default is
-`~/.config/detfer/config.toml`. On macOS it is
-`~/Library/Application Support/detfer/config.toml`. `$DETFER_CONFIG`
-overrides either path. Mark each node that should appear in the combined
+Run `detfer config` to print the config path. The default is
+`~/.config/detfer/config.toml`, or `$XDG_CONFIG_HOME/detfer/config.toml`
+when that variable is set. `$DETFER_CONFIG` overrides the default. Mark
+each node that should appear in the combined
 jobs view with `executor = true`. Run `setup EXECUTOR --targets
 EXECUTOR,SOURCE --binary ./detfer-linux` for a cross-node route, or
 `setup EXECUTOR --local-only --binary ./detfer-linux` for a same-node-only
@@ -39,8 +39,10 @@ executor. Then run the matching `doctor`.
 ## Upgrade and rollback
 
 If you used an earlier build, move the old `route-xfer` config directory to
-the current detfer config directory for your operating system. If you
-overrode the config path, set `DETFER_CONFIG` instead of `ROUTE_XFER_CONFIG`.
+`~/.config/detfer`. If you overrode the config path, set `DETFER_CONFIG`
+instead of `ROUTE_XFER_CONFIG`. macOS controllers that already created
+`~/Library/Application Support/detfer/config.toml` can keep that file, or
+move it to `~/.config/detfer/config.toml`.
 Then install the new `detfer` executable and
 run `setup` again so each executor uses the detfer runtime paths. Jobs stored
 under the old route-xfer state directory are not reused.

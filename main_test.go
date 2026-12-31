@@ -7,12 +7,14 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ybchaabane/detfer/internal/agent"
 	"github.com/ybchaabane/detfer/internal/config"
 	"github.com/ybchaabane/detfer/internal/model"
 	"github.com/ybchaabane/detfer/internal/process"
 	"github.com/ybchaabane/detfer/internal/protocol"
+	"github.com/ybchaabane/detfer/internal/store"
 )
 
 func TestConfigPathUsesRouteName(t *testing.T) {
@@ -116,6 +118,31 @@ func TestLocalRouteRequiresRemoteCapability(t *testing.T) {
 	client.Runner = handshakeRunner{capabilities: []string{"transfer.local"}}
 	if err := requireCapabilities(context.Background(), client, node, []string{"transfer.local"}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestFormatJobLineIncludesProgressAndError(t *testing.T) {
+	job := store.Job{
+		ID: "gamma:1", State: store.Running, Executor: "gamma",
+		Route: model.Route{
+			Source:      model.LocationRef{Location: "alpha-work", Path: "run42"},
+			Destination: model.LocationRef{Location: "gamma-project", Path: "run42"},
+		},
+		Progress:  &store.Progress{Percent: 42.4, BytesTransferred: 100},
+		UpdatedAt: time.Date(2026, 12, 31, 15, 4, 0, 0, time.Local),
+	}
+	got := formatJobLine(job)
+	for _, want := range []string{"gamma:1", "RUNNING", "gamma", "alpha-work:run42", "gamma-project:run42", "42%", "2026-12-31 15:04"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("job line %q missing %q", got, want)
+		}
+	}
+	job.State = store.Failed
+	job.Progress = nil
+	job.Error = "rsync failed"
+	got = formatJobLine(job)
+	if !strings.Contains(got, "rsync failed") {
+		t.Fatalf("failed job line = %q", got)
 	}
 }
 

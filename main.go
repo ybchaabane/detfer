@@ -649,7 +649,7 @@ func runJobs(args []string) {
 		emit(result)
 	} else {
 		for _, job := range result.Jobs {
-			fmt.Printf("%-28s %-16s %-16s %s → %s\n", job.ID, job.State, job.Executor, job.Route.Source.Location, job.Route.Destination.Location)
+			fmt.Println(termtext.ForFile(os.Stdout, formatJobLine(job)))
 		}
 		for _, failure := range result.Errors {
 			fmt.Fprintf(os.Stderr, "%s: %s\n", failure.Executor, termtext.ForFile(os.Stderr, failure.Error))
@@ -658,6 +658,26 @@ func runJobs(args []string) {
 	if len(result.Errors) > 0 {
 		os.Exit(1)
 	}
+}
+
+func formatJobLine(job store.Job) string {
+	source := job.Route.Source.Location + ":" + job.Route.Source.Path
+	destination := job.Route.Destination.Location + ":" + job.Route.Destination.Path
+	line := fmt.Sprintf("%-28s %-14s %-12s %s → %s", job.ID, job.State, job.Executor, source, destination)
+	if job.Progress != nil && (job.Progress.Percent > 0 || job.Progress.BytesTransferred > 0) {
+		if job.Progress.Percent > 0 {
+			line += fmt.Sprintf("  %.0f%%", job.Progress.Percent)
+		} else {
+			line += fmt.Sprintf("  %d B", job.Progress.BytesTransferred)
+		}
+	}
+	if !job.UpdatedAt.IsZero() {
+		line += "  " + job.UpdatedAt.Local().Format("2006-01-02 15:04")
+	}
+	if job.Error != "" {
+		line += "  " + job.Error
+	}
+	return line
 }
 
 func configuredExecutors(c config.Config) []string {

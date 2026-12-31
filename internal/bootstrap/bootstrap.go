@@ -124,6 +124,15 @@ func (s Service) Doctor(ctx context.Context, executor model.Node, targets []Targ
 	if _, err := s.Runner.Run(ctx, endpoint.Command(executor, "rsync", "--version")); err != nil {
 		failures = append(failures, fmt.Errorf("remote rsync unavailable: %w", err))
 	}
+	if _, err := s.Runner.Run(ctx, endpoint.Command(executor, "flock", "--version")); err != nil {
+		failures = append(failures, fmt.Errorf("remote flock unavailable: %w", err))
+	}
+	if _, err := s.Runner.Run(ctx, endpoint.Command(executor, "sha256sum", "--version")); err != nil {
+		failures = append(failures, fmt.Errorf("remote sha256sum unavailable: %w", err))
+	}
+	if _, err := s.Runner.Run(ctx, endpoint.Command(executor, "find", "--version")); err != nil {
+		failures = append(failures, fmt.Errorf("remote GNU find unavailable: %w", err))
+	}
 	if len(targets) > 0 {
 		if _, err := s.Runner.Run(ctx, endpoint.Command(executor, "test", "-r", managed)); err != nil {
 			failures = append(failures, fmt.Errorf("managed SSH config: %w", err))
@@ -136,6 +145,13 @@ func (s Service) Doctor(ctx context.Context, executor model.Node, targets []Targ
 		}
 		if _, err := s.Runner.Run(ctx, endpoint.Command(executor, "ssh", "-T", "-F", managed, "-o", "BatchMode=yes", target.Node.Name, "true")); err != nil {
 			failures = append(failures, fmt.Errorf("%s second-hop authentication: %w", target.Node.Name, err))
+			continue
+		}
+		for _, tool := range [][]string{{"rsync", "--version"}, {"sha256sum", "--version"}, {"find", "--version"}} {
+			args := append([]string{"ssh", "-T", "-F", managed, "-o", "BatchMode=yes", target.Node.Name}, tool...)
+			if _, err := s.Runner.Run(ctx, endpoint.Command(executor, args...)); err != nil {
+				failures = append(failures, fmt.Errorf("%s %s unavailable: %w", target.Node.Name, tool[0], err))
+			}
 		}
 	}
 	return failures
@@ -343,7 +359,7 @@ func (s Service) copy(ctx context.Context, local, remote string) error {
 	if local == "" || strings.HasPrefix(local, "-") {
 		return fmt.Errorf("unsafe local upload path %q", local)
 	}
-	_, err := s.Runner.Run(ctx, process.Command{Program: "scp", Args: []string{local, remote}})
+	_, err := s.Runner.Run(ctx, process.Command{Program: "scp", Args: []string{"-o", "BatchMode=yes", local, remote}})
 	return err
 }
 func safeAlias(s string) bool {

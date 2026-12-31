@@ -35,7 +35,7 @@ func TestShellQuote(t *testing.T) {
 	}
 }
 func TestSetupRejectsUnsafeExecutor(t *testing.T) {
-	err := (Service{Runner: &recordingRunner{}, Version: "0.1.0", Binary: "dist/route-xfer"}).Setup(context.Background(), model.Node{SSH: "bad;host"}, nil)
+	err := (Service{Runner: &recordingRunner{}, Version: "0.1.0", Binary: "dist/detfer"}).Setup(context.Background(), model.Node{SSH: "bad;host"}, nil)
 	if err == nil {
 		t.Fatal("expected unsafe alias error")
 	}
@@ -43,7 +43,7 @@ func TestSetupRejectsUnsafeExecutor(t *testing.T) {
 
 func TestSetupValidatesInstalledRuntime(t *testing.T) {
 	runner := &recordingRunner{}
-	binary := filepath.Join(t.TempDir(), "route-xfer")
+	binary := filepath.Join(t.TempDir(), "detfer")
 	if err := os.WriteFile(binary, []byte("test executable"), 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +70,7 @@ func TestSetupValidatesInstalledRuntime(t *testing.T) {
 
 func TestSetupCreatesPrivateToolDirectories(t *testing.T) {
 	runner := &recordingRunner{}
-	binary := filepath.Join(t.TempDir(), "route-xfer")
+	binary := filepath.Join(t.TempDir(), "detfer")
 	if err := os.WriteFile(binary, []byte("test executable"), 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -79,7 +79,7 @@ func TestSetupCreatesPrivateToolDirectories(t *testing.T) {
 	}
 	for _, call := range runner.calls {
 		joined := strings.Join(call.Args, " ")
-		if strings.Contains(joined, "chmod 700") && strings.Contains(joined, "'--private' '/home/test/.local/libexec/route-xfer'") && strings.Contains(joined, "'--check'") && strings.Contains(joined, "'/home/test/.local'") {
+		if strings.Contains(joined, "chmod 700") && strings.Contains(joined, "'--private' '/home/test/.local/libexec/detfer'") && strings.Contains(joined, "'--check'") && strings.Contains(joined, "'/home/test/.local'") {
 			return
 		}
 		if strings.Contains(joined, "mkdir -p /home") {

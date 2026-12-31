@@ -75,7 +75,7 @@ func (s Service) Plan() ([]Candidate, error) {
 	}
 	current = filepath.Clean(current)
 	versions := filepath.Clean(s.Versions)
-	if filepath.Dir(filepath.Dir(current)) != versions || filepath.Base(current) != "route-xfer" {
+	if filepath.Dir(filepath.Dir(current)) != versions || filepath.Base(current) != "detfer" {
 		return candidates, nil
 	}
 	currentBinary, err := os.Lstat(current)
@@ -98,7 +98,7 @@ func (s Service) Plan() ([]Candidate, error) {
 		if err != nil || !info.ModTime().Before(cutoff) {
 			continue
 		}
-		binary, err := os.Lstat(filepath.Join(dir, "route-xfer"))
+		binary, err := os.Lstat(filepath.Join(dir, "detfer"))
 		if err != nil || !binary.Mode().IsRegular() {
 			continue
 		}

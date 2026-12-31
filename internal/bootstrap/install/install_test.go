@@ -11,8 +11,8 @@ func TestPlatform(t *testing.T) {
 	}
 }
 func TestPathsVersioned(t *testing.T) {
-	got, current := Paths("/home/u", "0.1.0", "route-xfer")
-	if got != "/home/u/.local/libexec/route-xfer/versions/0.1.0/route-xfer" || current != "/home/u/.local/bin/route-xfer" {
+	got, current := Paths("/home/u", "0.1.0", "detfer")
+	if got != "/home/u/.local/libexec/detfer/versions/0.1.0/detfer" || current != "/home/u/.local/bin/detfer" {
 		t.Fatalf("unexpected paths: %q %q", got, current)
 	}
 }

@@ -12,8 +12,8 @@ import (
 )
 
 func TestRemotePullKeepsPathsOutOfSSHOption(t *testing.T) {
-	c := RemotePull("/home/u/.config/route-xfer/ssh/config", "alpha:/data/a b", "/project/a b")
-	if c.Program != "rsync" || c.Args[4] != "ssh -F /home/u/.config/route-xfer/ssh/config -o BatchMode=yes" || c.Args[6] != "alpha:/data/a b" || c.Args[7] != "/project/a b" {
+	c := RemotePull("/home/u/.config/detfer/ssh/config", "alpha:/data/a b", "/project/a b")
+	if c.Program != "rsync" || c.Args[4] != "ssh -F /home/u/.config/detfer/ssh/config -o BatchMode=yes" || c.Args[6] != "alpha:/data/a b" || c.Args[7] != "/project/a b" {
 		t.Fatalf("unexpected command: %#v", c)
 	}
 }

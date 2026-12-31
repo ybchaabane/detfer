@@ -76,9 +76,9 @@ func TestFilesystemFailuresPreservePartialAndCanRetry(t *testing.T) {
 			bin := t.TempDir()
 			script := "#!/bin/sh\n" +
 				"for destination; do :; done\n" +
-				"if [ \"$ROUTE_XFER_TEST_FAULT\" = fail ]; then\n" +
+				"if [ \"$DETFER_TEST_FAULT\" = fail ]; then\n" +
 				"  printf partial > \"$destination\"\n" +
-				"  printf '%s\\n' \"$ROUTE_XFER_TEST_DIAGNOSTIC\" >&2\n" +
+				"  printf '%s\\n' \"$DETFER_TEST_DIAGNOSTIC\" >&2\n" +
 				"  exit 23\n" +
 				"fi\n" +
 				"printf complete > \"$destination\"\n"
@@ -86,8 +86,8 @@ func TestFilesystemFailuresPreservePartialAndCanRetry(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-			t.Setenv("ROUTE_XFER_TEST_FAULT", "fail")
-			t.Setenv("ROUTE_XFER_TEST_DIAGNOSTIC", diagnostic)
+			t.Setenv("DETFER_TEST_FAULT", "fail")
+			t.Setenv("DETFER_TEST_DIAGNOSTIC", diagnostic)
 			jobs := store.New(t.TempDir())
 			id, err := store.NewID("executor")
 			if err != nil {
@@ -114,7 +114,7 @@ func TestFilesystemFailuresPreservePartialAndCanRetry(t *testing.T) {
 			if err != nil || !strings.Contains(string(stderr), diagnostic) {
 				t.Fatalf("stderr = %q, err = %v", stderr, err)
 			}
-			t.Setenv("ROUTE_XFER_TEST_FAULT", "")
+			t.Setenv("DETFER_TEST_FAULT", "")
 			if _, err := jobs.Update(id, func(j *store.Job) error { j.State = store.Submitted; return nil }); err != nil {
 				t.Fatal(err)
 			}

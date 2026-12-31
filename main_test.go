@@ -17,13 +17,13 @@ import (
 func TestConfigPathUsesRouteName(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", root)
-	t.Setenv("ROUTE_XFER_CONFIG", "")
-	current := filepath.Join(root, "route-xfer/config.toml")
+	t.Setenv("DETFER_CONFIG", "")
+	current := filepath.Join(root, "detfer/config.toml")
 	if got := configPath(); got != current {
 		t.Fatalf("config path = %q", got)
 	}
 	override := filepath.Join(root, "selected.toml")
-	t.Setenv("ROUTE_XFER_CONFIG", override)
+	t.Setenv("DETFER_CONFIG", override)
 	if got := configPath(); got != override {
 		t.Fatalf("config override = %q", got)
 	}
@@ -39,7 +39,7 @@ func TestConfiguredExecutorsIncludesLocalOnlyNodes(t *testing.T) {
 
 func TestJobStoreRootUsesRouteName(t *testing.T) {
 	home := t.TempDir()
-	want := filepath.Join(home, ".local/state/route-xfer/jobs")
+	want := filepath.Join(home, ".local/state/detfer/jobs")
 	if got := jobStoreRoot(home); got != want {
 		t.Fatalf("job store = %q", got)
 	}

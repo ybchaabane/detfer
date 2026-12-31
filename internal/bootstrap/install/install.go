@@ -17,6 +17,6 @@ func Platform(unameS, unameM string) (string, error) {
 	}
 }
 func Paths(home, version, tool string) (versioned, current string) {
-	base := home + "/.local/libexec/route-xfer"
+	base := home + "/.local/libexec/detfer"
 	return base + "/versions/" + version + "/" + tool, home + "/.local/bin/" + tool
 }

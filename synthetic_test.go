@@ -30,7 +30,7 @@ func TestSyntheticDetachedTransfer(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(sourceRoot, "payload"), payload, 0600); err != nil {
 		t.Fatal(err)
 	}
-	binary := filepath.Join(executorHome, ".local/bin/route-xfer")
+	binary := filepath.Join(executorHome, ".local/bin/detfer")
 	build := exec.Command("go", "build", "-o", binary, ".")
 	if output, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("build synthetic runtime: %v: %s", err, output)
@@ -49,12 +49,12 @@ while [ "$#" -gt 0 ]; do
   esac
 done
 case "$1" in executor|source) ;; *) exit 2 ;; esac
-if [ "$1" = executor ] && [ -e "$ROUTE_XFER_SYNTH_HOME/executor-offline" ]; then
+if [ "$1" = executor ] && [ -e "$DETFER_SYNTH_HOME/executor-offline" ]; then
   printf 'ssh: executor is unreachable\n' >&2
   exit 255
 fi
 shift
-export HOME="$ROUTE_XFER_SYNTH_HOME"
+export HOME="$DETFER_SYNTH_HOME"
 if [ "$master" -eq 1 ]; then
   : > "$socket"
   trap 'rm -f -- "$socket"; exit 0' INT TERM
@@ -79,13 +79,13 @@ if [ "$dry_run" -eq 1 ]; then
 else
   case "$source_path" in
     */retry-payload)
-      if [ ! -e "$ROUTE_XFER_SYNTH_HOME/retry-mark" ]; then
-        : > "$ROUTE_XFER_SYNTH_HOME/retry-mark"
+      if [ ! -e "$DETFER_SYNTH_HOME/retry-mark" ]; then
+        : > "$DETFER_SYNTH_HOME/retry-mark"
         exit 12
       fi ;;
     */crash-payload)
-      if [ ! -e "$ROUTE_XFER_SYNTH_HOME/crash-mark" ]; then
-        : > "$ROUTE_XFER_SYNTH_HOME/crash-mark"
+      if [ ! -e "$DETFER_SYNTH_HOME/crash-mark" ]; then
+        : > "$DETFER_SYNTH_HOME/crash-mark"
         exec sleep 8
       fi ;;
     */slow-payload) sleep 3 ;;
@@ -117,14 +117,14 @@ fi
 	if err := os.WriteFile(configPath, []byte(config), 0600); err != nil {
 		t.Fatal(err)
 	}
-	env := append(os.Environ(), "PATH="+binDir+":"+os.Getenv("PATH"), "ROUTE_XFER_CONFIG="+configPath, "ROUTE_XFER_SYNTH_HOME="+executorHome)
+	env := append(os.Environ(), "PATH="+binDir+":"+os.Getenv("PATH"), "DETFER_CONFIG="+configPath, "DETFER_SYNTH_HOME="+executorHome)
 	run := func(args ...string) []byte {
 		t.Helper()
 		cmd := exec.Command(binary, args...)
 		cmd.Env = env
 		output, err := cmd.CombinedOutput()
 		if err != nil {
-			t.Fatalf("route-xfer %v: %v: %s", args, err, output)
+			t.Fatalf("detfer %v: %v: %s", args, err, output)
 		}
 		return output
 	}
@@ -134,7 +134,7 @@ fi
 		cmd.Env = env
 		output, err := cmd.CombinedOutput()
 		if err == nil {
-			t.Fatalf("route-xfer %v unexpectedly succeeded: %s", args, output)
+			t.Fatalf("detfer %v unexpectedly succeeded: %s", args, output)
 		}
 		return output
 	}

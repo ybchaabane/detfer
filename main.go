@@ -56,7 +56,7 @@ func main() {
 		return
 	}
 	if len(os.Args) == 3 && os.Args[1] == "worker" {
-		if os.Getenv("ROUTE_XFER_WORKER_START_GATE") == "1" {
+		if os.Getenv("DETFER_WORKER_START_GATE") == "1" {
 			var signal [1]byte
 			if _, err := io.ReadFull(os.Stdin, signal[:]); err != nil || signal[0] != 1 {
 				fatal(errors.New("worker startup signal was not received"))
@@ -141,30 +141,30 @@ Maintenance:
   version            print the version
 
 SRC and DST are LOCATION:PATH using locations from the config file
-(~/.config/route-xfer/config.toml or $ROUTE_XFER_CONFIG).
+(~/.config/detfer/config.toml or $DETFER_CONFIG).
 Run "detfer COMMAND -h" for a command's options.
 `
 
 func usage() { fmt.Print(usageText) }
 func configPath() string {
-	if p := os.Getenv("ROUTE_XFER_CONFIG"); p != "" {
+	if p := os.Getenv("DETFER_CONFIG"); p != "" {
 		return p
 	}
 	if d, err := os.UserConfigDir(); err == nil {
-		return filepath.Join(d, "route-xfer", "config.toml")
+		return filepath.Join(d, "detfer", "config.toml")
 	}
 	return "config.toml"
 }
 
 func jobStoreRoot(home string) string {
-	return filepath.Join(home, ".local/state/route-xfer/jobs")
+	return filepath.Join(home, ".local/state/detfer/jobs")
 }
 func loadConfig() config.Config {
 	path := configPath()
 	c, err := config.Load(path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			fatal(fmt.Errorf("config file %s not found; copy examples/config.toml or set ROUTE_XFER_CONFIG", path))
+			fatal(fmt.Errorf("config file %s not found; copy examples/config.toml or set DETFER_CONFIG", path))
 		}
 		fatal(err)
 	}
@@ -550,12 +550,12 @@ func buildTransfer(ctx context.Context, c config.Config, source, destination str
 		options.Local = true
 	}
 	options.Destination = destinationPath
-	options.ManagedConfig = path.Join(home, ".config/route-xfer/ssh/config")
+	options.ManagedConfig = path.Join(home, ".config/detfer/ssh/config")
 	options.SourceRoot = sourceLoc.Root
 	options.SourcePath = route.Source.Path
 	options.DestinationRoot = destLoc.Root
 	options.DestinationPath = route.Destination.Path
-	client := agent.Client{Runner: process.OSRunner{}, AgentPath: path.Join(home, ".local/bin/route-xfer")}
+	client := agent.Client{Runner: process.OSRunner{}, AgentPath: path.Join(home, ".local/bin/detfer")}
 	required := []string{}
 	if options.Local {
 		required = append(required, "transfer.local")
@@ -930,7 +930,7 @@ func newJobClientContext(ctx context.Context, c config.Config, name string) (age
 	if err != nil {
 		return agent.Client{}, node, err
 	}
-	return agent.Client{Runner: process.OSRunner{}, AgentPath: path.Join(home, ".local/bin/route-xfer")}, node, nil
+	return agent.Client{Runner: process.OSRunner{}, AgentPath: path.Join(home, ".local/bin/detfer")}, node, nil
 }
 func clientForJob(c config.Config, id string) (agent.Client, model.Node) {
 	p := strings.IndexByte(id, ':')

@@ -16,13 +16,13 @@ func TestPlanAndApplyPreserveRecentCurrentAndActive(t *testing.T) {
 	now := time.Now()
 	jobs := store.New(filepath.Join(home, "jobs"))
 	versions := filepath.Join(home, "versions")
-	current := filepath.Join(home, "bin", "route-xfer")
+	current := filepath.Join(home, "bin", "detfer")
 	for _, name := range []string{"old", "current"} {
 		dir := filepath.Join(versions, name)
 		if err := os.MkdirAll(dir, 0700); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(dir, "route-xfer"), []byte("runtime"), 0700); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, "detfer"), []byte("runtime"), 0700); err != nil {
 			t.Fatal(err)
 		}
 		if err := os.Chtimes(dir, now.Add(-31*24*time.Hour), now.Add(-31*24*time.Hour)); err != nil {
@@ -32,7 +32,7 @@ func TestPlanAndApplyPreserveRecentCurrentAndActive(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(current), 0700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(filepath.Join(versions, "current", "route-xfer"), current); err != nil {
+	if err := os.Symlink(filepath.Join(versions, "current", "detfer"), current); err != nil {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct {
@@ -66,7 +66,7 @@ func TestPlanAndApplyPreserveRecentCurrentAndActive(t *testing.T) {
 			t.Fatalf("expired path still exists: %s, err = %v", path, err)
 		}
 	}
-	for _, path := range []string{filepath.Join(jobs.Root, "node:recent"), filepath.Join(versions, "current", "route-xfer"), current} {
+	for _, path := range []string{filepath.Join(jobs.Root, "node:recent"), filepath.Join(versions, "current", "detfer"), current} {
 		if _, err := os.Lstat(path); err != nil {
 			t.Fatalf("protected path missing: %s, err = %v", path, err)
 		}
@@ -90,15 +90,15 @@ func TestPlanPreservesAllVersionsWhileJobNeedsCleanup(t *testing.T) {
 		if err := os.MkdirAll(dir, 0700); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(dir, "route-xfer"), nil, 0700); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, "detfer"), nil, 0700); err != nil {
 			t.Fatal(err)
 		}
 		if err := os.Chtimes(dir, stamp, stamp); err != nil {
 			t.Fatal(err)
 		}
 	}
-	current := filepath.Join(home, "route-xfer")
-	if err := os.Symlink(filepath.Join(versions, "current", "route-xfer"), current); err != nil {
+	current := filepath.Join(home, "detfer")
+	if err := os.Symlink(filepath.Join(versions, "current", "detfer"), current); err != nil {
 		t.Fatal(err)
 	}
 	plan, err := (Service{Jobs: jobs, Versions: versions, Current: current, Now: now}).Plan()
@@ -131,7 +131,7 @@ func TestPlanLeavesSymlinksAndUnreadableRecordsUntouched(t *testing.T) {
 		if err := os.MkdirAll(dir, 0700); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(dir, "route-xfer"), nil, 0700); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, "detfer"), nil, 0700); err != nil {
 			t.Fatal(err)
 		}
 		if err := os.Chtimes(dir, stamp, stamp); err != nil {
@@ -141,8 +141,8 @@ func TestPlanLeavesSymlinksAndUnreadableRecordsUntouched(t *testing.T) {
 	if err := os.Symlink(outside, filepath.Join(versions, "linked")); err != nil {
 		t.Fatal(err)
 	}
-	current := filepath.Join(home, "route-xfer")
-	if err := os.Symlink(filepath.Join(versions, "current", "route-xfer"), current); err != nil {
+	current := filepath.Join(home, "detfer")
+	if err := os.Symlink(filepath.Join(versions, "current", "detfer"), current); err != nil {
 		t.Fatal(err)
 	}
 	svc := Service{Jobs: jobs, Versions: versions, Current: current, Now: now}

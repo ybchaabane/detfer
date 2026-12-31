@@ -255,7 +255,7 @@ func (s Server) previewService() preview.Service {
 		root = filepath.Join(filepath.Dir(s.Store.Root), "previews")
 	}
 	if root == "" {
-		root = filepath.Join(os.TempDir(), fmt.Sprintf("route-xfer-preview-%d", os.Getuid()))
+		root = filepath.Join(os.TempDir(), fmt.Sprintf("detfer-preview-%d", os.Getuid()))
 	}
 	return preview.Service{Root: root, Runner: s.Runner}
 }
@@ -314,7 +314,7 @@ func (s Server) launch(job store.Job) error {
 	defer readyReader.Close()
 	defer readyWriter.Close()
 	cmd.Stdin = readyReader
-	cmd.Env = append(os.Environ(), "ROUTE_XFER_WORKER_START_GATE=1")
+	cmd.Env = append(os.Environ(), "DETFER_WORKER_START_GATE=1")
 	stdout, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
 	if err != nil {
 		return err
@@ -624,7 +624,7 @@ func cleanupVerifyDir(dir string) error {
 		return nil
 	}
 	base := filepath.Base(dir)
-	if !strings.HasPrefix(base, "route-xfer-verify-") || dir != filepath.Join(os.TempDir(), base) {
+	if !strings.HasPrefix(base, "detfer-verify-") || dir != filepath.Join(os.TempDir(), base) {
 		return fmt.Errorf("refusing unexpected verification directory %q", dir)
 	}
 	info, err := os.Lstat(dir)
@@ -733,8 +733,8 @@ func (s Server) prune(response protocol.Response, raw any) protocol.Response {
 	}
 	service := retention.Service{
 		Jobs:     s.Store,
-		Versions: filepath.Join(home, ".local/libexec/route-xfer/versions"),
-		Current:  filepath.Join(home, ".local/bin/route-xfer"),
+		Versions: filepath.Join(home, ".local/libexec/detfer/versions"),
+		Current:  filepath.Join(home, ".local/bin/detfer"),
 	}
 	var candidates []retention.Candidate
 	if options.Apply {

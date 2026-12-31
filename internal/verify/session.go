@@ -35,7 +35,7 @@ func OpenSession(ctx context.Context, managedConfig, source string) (*Session, e
 	if colon <= 0 {
 		return nil, fmt.Errorf("verification needs a remote source")
 	}
-	dir, err := os.MkdirTemp("", "route-xfer-verify-")
+	dir, err := os.MkdirTemp("", "detfer-verify-")
 	if err != nil {
 		return nil, err
 	}

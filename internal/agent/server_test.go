@@ -18,12 +18,12 @@ import (
 )
 
 func TestMain(m *testing.M) {
-	if len(os.Args) == 3 && os.Args[1] == "worker" && os.Getenv("ROUTE_XFER_TEST_STORE") != "" {
+	if len(os.Args) == 3 && os.Args[1] == "worker" && os.Getenv("DETFER_TEST_STORE") != "" {
 		var signal [1]byte
 		if _, err := io.ReadFull(os.Stdin, signal[:]); err != nil || signal[0] != 1 {
 			os.Exit(2)
 		}
-		jobs := store.New(os.Getenv("ROUTE_XFER_TEST_STORE"))
+		jobs := store.New(os.Getenv("DETFER_TEST_STORE"))
 		job, err := jobs.Get(os.Args[2])
 		if err != nil || job.PID == 0 {
 			os.Exit(2)
@@ -60,9 +60,9 @@ func TestServeHandshake(t *testing.T) {
 
 func TestSubmitCreatesPersistedJob(t *testing.T) {
 	root := t.TempDir()
-	t.Setenv("ROUTE_XFER_TEST_STORE", root)
+	t.Setenv("DETFER_TEST_STORE", root)
 	server := Server{Store: store.New(root), Executor: "gamma"}
-	response := server.handle(protocol.Request{ProtocolMajor: 1, Method: "job.submit", Params: protocol.JobSubmit{Executor: "gamma", Spec: protocol.TransferSpec{Engine: "rsync", Source: "alpha:/data/a b", Destination: "/project/a b", ManagedConfig: "/home/u/.config/route-xfer/ssh/config"}}})
+	response := server.handle(protocol.Request{ProtocolMajor: 1, Method: "job.submit", Params: protocol.JobSubmit{Executor: "gamma", Spec: protocol.TransferSpec{Engine: "rsync", Source: "alpha:/data/a b", Destination: "/project/a b", ManagedConfig: "/home/u/.config/detfer/ssh/config"}}})
 	if response.Error != "" {
 		t.Fatal(response.Error)
 	}
@@ -100,7 +100,7 @@ func TestSubmitRejectsExistingDestinationUnlessOverwritten(t *testing.T) {
 func TestSubmitAllowsExistingDestinationWithOverwrite(t *testing.T) {
 	destination := t.TempDir()
 	root := t.TempDir()
-	t.Setenv("ROUTE_XFER_TEST_STORE", root)
+	t.Setenv("DETFER_TEST_STORE", root)
 	server := Server{Store: store.New(root), Executor: "gamma"}
 	response := server.handle(protocol.Request{ProtocolMajor: 1, Method: "job.submit", Params: protocol.JobSubmit{
 		Executor: "gamma",
@@ -123,7 +123,7 @@ func TestSubmitAllowsExistingDestinationWithOverwrite(t *testing.T) {
 
 func TestRetryKeepsControlConnectionUntilWorkerReady(t *testing.T) {
 	root := t.TempDir()
-	t.Setenv("ROUTE_XFER_TEST_STORE", root)
+	t.Setenv("DETFER_TEST_STORE", root)
 	jobs := store.New(root)
 	id, err := store.NewID("executor")
 	if err != nil {
@@ -228,7 +228,7 @@ func TestRetryRefusesUnidentifiedLiveProcessGroup(t *testing.T) {
 func TestPruneRequiresExplicitApply(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	jobs := store.New(filepath.Join(home, ".local/state/route-xfer/jobs"))
+	jobs := store.New(filepath.Join(home, ".local/state/detfer/jobs"))
 	stamp := time.Now().Add(-31 * 24 * time.Hour)
 	if err := jobs.Create(store.Job{ID: "executor:old", State: store.Completed, CreatedAt: stamp, UpdatedAt: stamp}); err != nil {
 		t.Fatal(err)

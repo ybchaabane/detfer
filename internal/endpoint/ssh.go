@@ -49,8 +49,8 @@ func Resolve(ctx context.Context, runner process.Runner, alias string) (SSHConfi
 }
 
 func Command(node model.Node, remoteArgs ...string) process.Command {
-	args := make([]string, 0, len(remoteArgs)+3)
-	args = append(args, "-T")
+	args := make([]string, 0, len(remoteArgs)+5)
+	args = append(args, "-T", "-o", "BatchMode=yes")
 	if node.ForwardAgent {
 		// A pre-existing multiplexed master may have been created without
 		// forwarding and cannot be upgraded for this session.

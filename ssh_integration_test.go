@@ -150,14 +150,44 @@ func TestSSHDetachedTransferLifecycle(t *testing.T) {
 	}
 }
 
+func TestSSHProxyJumpPull(t *testing.T) {
+	lab := startSSHJumpLab(t)
+	lab.setup(t)
+
+	managed, err := os.ReadFile(filepath.Join(lab.executorHome, ".config/detfer/ssh/config"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(managed, []byte("Host jump\n")) || !bytes.Contains(managed, []byte("ProxyJump jump\n")) {
+		t.Fatalf("managed SSH config omitted the jump hop:\n%s", managed)
+	}
+
+	payload := []byte("proxyjump payload\n")
+	if err := os.WriteFile(filepath.Join(lab.sourceRoot, "payload"), payload, 0600); err != nil {
+		t.Fatal(err)
+	}
+	var submitted store.Job
+	if err := json.Unmarshal(lab.run(t, "cp", "--verify", "--json", "alpha-work:payload", "gamma-project:copied"), &submitted); err != nil {
+		t.Fatal(err)
+	}
+	job := lab.wait(t, submitted.ID)
+	if job.State != store.Completed || job.Verification == nil || job.Verification.Files != 1 {
+		t.Fatalf("proxyjump job = %+v", job)
+	}
+	copied, err := os.ReadFile(filepath.Join(lab.destinationRoot, "copied"))
+	if err != nil || !bytes.Equal(copied, payload) {
+		t.Fatalf("copied bytes = %q, err = %v", copied, err)
+	}
+}
+
 type sshLab struct {
-	root, bin, controllerHome, sourceHome, executorHome string
-	sourceRoot, destinationRoot, scratchRoot            string
-	binary                                              string
-	authorizedKeys                                      []byte
-	env                                                 []string
-	sourceCmd, executorCmd                              *exec.Cmd
-	agentPID                                            string
+	root, bin, controllerHome, sourceHome, executorHome, jumpHome string
+	sourceRoot, destinationRoot, scratchRoot                      string
+	binary                                                        string
+	authorizedKeys                                                []byte
+	env                                                           []string
+	sourceCmd, executorCmd, jumpCmd                               *exec.Cmd
+	agentPID                                                      string
 }
 
 func startSSHLab(t *testing.T) *sshLab {
@@ -298,6 +328,67 @@ root = "%s"
 	return lab
 }
 
+func startSSHJumpLab(t *testing.T) *sshLab {
+	t.Helper()
+	lab := startSSHLab(t)
+	sshd := lookSSHD(t)
+	lab.jumpHome = filepath.Join(lab.root, "jump-home")
+	if err := os.MkdirAll(filepath.Join(lab.jumpHome, ".ssh"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(lab.jumpHome, ".ssh", "authorized_keys"), lab.authorizedKeys, 0600); err != nil {
+		t.Fatal(err)
+	}
+	jumpPort := freePort(t)
+	jumpKey := filepath.Join(lab.root, "jump-host")
+	runCmd(t, "ssh-keygen", "-t", "ed25519", "-f", jumpKey, "-N", "", "-q")
+	lab.jumpCmd = startSSHD(t, sshd, lab.root, "jump", jumpPort, lab.jumpHome, jumpKey)
+
+	configPath := filepath.Join(lab.controllerHome, ".ssh", "config")
+	existing, err := os.ReadFile(configPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	userKey := filepath.Join(lab.controllerHome, ".ssh", "id_ed25519")
+	jumpHost := fmt.Sprintf(`
+Host jump
+    HostName 127.0.0.1
+    Port %d
+    User %s
+    IdentityFile %s
+    IdentitiesOnly yes
+    StrictHostKeyChecking yes
+    UserKnownHostsFile %s
+`, jumpPort, currentUser(), userKey, filepath.Join(lab.controllerHome, ".ssh", "known_hosts"))
+	if err := os.WriteFile(configPath, append(existing, jumpHost...), 0600); err != nil {
+		t.Fatal(err)
+	}
+	knownPath := filepath.Join(lab.controllerHome, ".ssh", "known_hosts")
+	known, err := os.ReadFile(knownPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	known = append(known, hostKeyLine(t, "jump", jumpPort)...)
+	known = append(known, hostKeyLine(t, "[127.0.0.1]:"+fmt.Sprint(jumpPort), jumpPort)...)
+	if err := os.WriteFile(knownPath, known, 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	cfgPath := filepath.Join(lab.controllerHome, "config.toml")
+	cfg, err := os.ReadFile(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	updated := strings.Replace(string(cfg), "[nodes.alpha]\nssh = \"alpha\"\npublic_key = ", "[nodes.jump]\nssh = \"jump\"\npublic_key = \""+userKey+".pub\"\n\n[nodes.alpha]\nssh = \"alpha\"\nproxy_jump = \"jump\"\npublic_key = ", 1)
+	if updated == string(cfg) {
+		t.Fatal("could not add proxy_jump to the lab config")
+	}
+	if err := os.WriteFile(cfgPath, []byte(updated), 0600); err != nil {
+		t.Fatal(err)
+	}
+	return lab
+}
+
 func (lab *sshLab) setup(t *testing.T) {
 	t.Helper()
 	lab.run(t, "setup", "gamma", "--targets", "gamma,alpha", "--binary", lab.binary)
@@ -380,6 +471,10 @@ func (lab *sshLab) close() {
 		_ = lab.sourceCmd.Process.Kill()
 		_, _ = lab.sourceCmd.Process.Wait()
 	}
+	if lab.jumpCmd != nil && lab.jumpCmd.Process != nil {
+		_ = lab.jumpCmd.Process.Kill()
+		_, _ = lab.jumpCmd.Process.Wait()
+	}
 	if lab.agentPID != "" {
 		_ = exec.Command("kill", lab.agentPID).Run()
 	}
@@ -410,6 +505,7 @@ KbdInteractiveAuthentication no
 UsePAM no
 StrictModes no
 PubkeyAuthentication yes
+AllowTcpForwarding yes
 PrintMotd no
 Subsystem sftp %s
 SetEnv HOME=%s

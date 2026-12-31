@@ -49,6 +49,26 @@ host-key records for its targets in the controller's `~/.ssh/known_hosts`.
 Omitting `forward_agent` defaults to false and makes cross-node `plan` reject
 the route and `doctor` fail its second-hop checks.
 
+Set `proxy_jump` on a source node when the destination must reach that source
+through another configured node. The value is the jump node's name, not an SSH
+alias. `setup` and `doctor` install the jump host with the other targets, even
+when `--targets` does not list it. The destination still pulls from the source;
+the jump forwards TCP and does not store the files. The jump host needs SSH
+forwarding, a verified host key on the controller, and its identity in the
+forwarded agent. A jump node does not need `executor = true` or the source
+copy tools.
+
+```toml
+[nodes.jump]
+ssh = "jump.example"
+public_key = "~/.ssh/id_ed25519_jump.pub"
+
+[nodes.alpha]
+ssh = "alpha"
+proxy_jump = "jump"
+public_key = "~/.ssh/id_ed25519_alpha.pub"
+```
+
 `doctor` expands each relevant location root on its owning host. Roots on the
 executor must exist and be writable. Roots on a selected second-hop source
 must exist and be readable.
@@ -73,7 +93,8 @@ ssh-add -h gamma -h 'gamma>alpha' ~/.ssh/id_ed25519_alpha
 `-h` matches host names from `known_hosts`, not SSH aliases.
 
 Node and location names may contain letters, digits, `_` and `-`. SSH aliases
-may also contain `.` and `@`, and must not start with `-`. Filesystem
+may also contain `.` and `@`, and must not start with `-`. Nodes accept `ssh`,
+`public_key`, `forward_agent`, `executor`, and `proxy_jump`. Filesystem
 locations accept `type`, `node`, and `root`.
 
 Filesystem roots may use environment variables provided by the machine that

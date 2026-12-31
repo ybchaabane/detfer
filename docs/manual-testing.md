@@ -2,9 +2,10 @@
 
 Use two remotes that you can already reach from the controller. The destination
 remote is the executor and must be able to SSH to the source with a forwarded
-agent. This procedure uses a small existing source file and a unique new
-destination. It does not modify the source. If the destination cannot reach
-the source, stage the copy through an intermediate executor as described in
+agent, either directly or through a configured `proxy_jump` node. This
+procedure uses a small existing source file and a unique new destination. It
+does not modify the source. If the destination cannot reach the source, stage
+the copy through an intermediate executor as described in
 [routes and reachability](transfers.md#routes-and-reachability).
 
 ## Prepare

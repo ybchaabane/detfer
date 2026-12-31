@@ -87,10 +87,11 @@ controller-to-executor SSH connection.
 - [Manual SSH smoke tests](docs/manual-testing.md)
 - [Project roadmap](https://github.com/ybchaabane/detfer/issues)
 
-The supported routes are same-node copies and direct pulls. The destination
-must be able to reach the source over SSH for a direct pull. If an
-intermediate executor can reach both sides, two ordinary jobs can stage the
-copy; see [routes and reachability](docs/transfers.md#routes-and-reachability).
+The supported routes are same-node copies, direct pulls, and pulls through a
+configured jump node. The destination must be able to reach the source over
+SSH, either directly or through `proxy_jump`. If an intermediate executor can
+reach both sides, two ordinary jobs can stage the copy; see
+[routes and reachability](docs/transfers.md#routes-and-reachability).
 Go tests include a synthetic detached transfer that runs without SSH hosts.
 Disposable SSH integration tests run with `go test -tags=integration`.
 

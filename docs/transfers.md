@@ -60,9 +60,10 @@ resolved path changed.
 
 ## Routes and reachability
 
-The supported routes are same-node copies and direct pulls. A direct pull
-requires the destination to open SSH to the source. `setup` and `doctor`
-check that hop with the executor's managed SSH config.
+The supported routes are same-node copies, direct pulls, and pulls through a
+configured jump node. A pull requires the destination to open SSH to the
+source, either directly or through `proxy_jump`. `setup` and `doctor` check
+that hop with the executor's managed SSH config.
 
 If the destination cannot reach the source, an intermediate Linux executor
 that can reach both sides can stage the copy as two ordinary jobs. The
@@ -80,9 +81,10 @@ intermediate copy after the destination job finishes if that scratch space
 should not be kept. Each job keeps its own record, preview, retry, and
 optional SHA-256 verification. File data still stays off the controller.
 
-A jump host that only forwards TCP is a different case: the destination
-still pulls from the source, and the jump does not store the files. Staging
-is the current workaround when no such hop is available.
+When a jump node can forward TCP from the destination to the source, set
+`proxy_jump` on the source instead of staging. The destination still pulls
+from the source, and the jump does not store the files. Staging remains the
+workaround when neither a direct hop nor a jump hop is available.
 
 ## Copy modes
 

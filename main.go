@@ -8,8 +8,10 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -105,6 +107,8 @@ func main() {
 		runLogs(os.Args[2:])
 	case "follow":
 		runFollow(os.Args[2:])
+	case "wait":
+		runWait(os.Args[2:])
 	case "cancel":
 		runJobAction(os.Args[2:], "job.cancel")
 	case "retry":
@@ -136,6 +140,7 @@ Transfers:
   status JOB         show a job's state and progress
   logs JOB           print a job's log
   follow JOB         stream a job's log until it finishes
+  wait JOB           wait until a job finishes
   cancel JOB         stop a running job
   retry JOB          restart a failed, cancelled, or interrupted job
   tui                browse and submit jobs in a terminal UI
@@ -914,6 +919,46 @@ func runFollow(args []string) {
 			break
 		}
 		time.Sleep(500 * time.Millisecond)
+	}
+}
+
+func runWait(args []string) {
+	fs := flag.NewFlagSet("wait", flag.ExitOnError)
+	jsonOut := fs.Bool("json", false, "emit JSON")
+	notify := fs.Bool("notify", false, "send a desktop notification when the job finishes")
+	_ = fs.Parse(flagsFirst(args))
+	if fs.NArg() != 1 {
+		fatal(errors.New("wait requires JOB"))
+	}
+	c := loadConfig()
+	client, node := clientForJob(c, fs.Arg(0))
+	job := waitJob(client, node, store.Job{ID: fs.Arg(0)}, false)
+	if *notify {
+		notifyJob(job)
+	}
+	if *jsonOut {
+		emit(job)
+	} else {
+		printJob(job)
+	}
+	if job.State != store.Completed {
+		os.Exit(1)
+	}
+}
+
+func notifyJob(job store.Job) {
+	title := "detfer " + string(job.State)
+	body := job.ID
+	if job.Error != "" {
+		body += ": " + job.Error
+	}
+	switch runtime.GOOS {
+	case "darwin":
+		_ = exec.Command("osascript", "-e", fmt.Sprintf("display notification %q with title %q", body, title)).Run()
+	default:
+		if path, err := exec.LookPath("notify-send"); err == nil {
+			_ = exec.Command(path, title, body).Run()
+		}
 	}
 }
 

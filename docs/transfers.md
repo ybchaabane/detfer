@@ -71,8 +71,14 @@ Workers retain raw rsync stdout and stderr logs. They also best-effort parse
 ```bash
 detfer status JOB
 detfer status JOB --json
+detfer wait JOB
+detfer wait JOB --notify
 detfer tui --executor gamma
 ```
+
+`wait` polls until the job reaches a terminal state and exits nonzero unless
+the job completed. `--notify` sends a desktop notification with `notify-send`
+on Linux or Notification Center on macOS when those tools are available.
 
 Without `--executor`, `jobs` and the TUI query nodes marked `executor = true`
 in the local config. `jobs --json` returns an object with `jobs` and `errors`

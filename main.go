@@ -150,8 +150,8 @@ Maintenance:
   prune EXECUTOR     preview old records and runtimes (--apply to remove)
   version            print the version
 
-SRC and DST are LOCATION:PATH using locations from the config file
-(~/.config/detfer/config.toml or $DETFER_CONFIG).
+SRC and DST are LOCATION:PATH using locations from the config file.
+Run "detfer config" to print the path, or set $DETFER_CONFIG.
 Run "detfer COMMAND -h" for a command's options.
 `
 
@@ -160,10 +160,44 @@ func configPath() string {
 	if p := os.Getenv("DETFER_CONFIG"); p != "" {
 		return p
 	}
-	if d, err := os.UserConfigDir(); err == nil {
-		return filepath.Join(d, "detfer", "config.toml")
+	path, err := defaultConfigPath()
+	if err != nil {
+		return "config.toml"
 	}
-	return "config.toml"
+	if _, err := os.Stat(path); err == nil {
+		return path
+	}
+	if legacy, err := legacyDarwinConfigPath(); err == nil {
+		if _, err := os.Stat(legacy); err == nil {
+			return legacy
+		}
+	}
+	return path
+}
+
+func defaultConfigPath() (string, error) {
+	if d := os.Getenv("XDG_CONFIG_HOME"); d != "" {
+		if !filepath.IsAbs(d) {
+			return "", fmt.Errorf("XDG_CONFIG_HOME is not an absolute path")
+		}
+		return filepath.Join(d, "detfer", "config.toml"), nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(home, ".config", "detfer", "config.toml"), nil
+}
+
+func legacyDarwinConfigPath() (string, error) {
+	if runtime.GOOS != "darwin" {
+		return "", os.ErrNotExist
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(home, "Library", "Application Support", "detfer", "config.toml"), nil
 }
 
 func jobStoreRoot(home string) string {
@@ -307,7 +341,7 @@ func runSetup(args []string) {
 	fs := flag.NewFlagSet("setup", flag.ExitOnError)
 	targetsArg := fs.String("targets", "", "comma-separated second-hop target nodes")
 	localOnly := fs.Bool("local-only", false, "install without a second-hop SSH target")
-	binary := fs.String("binary", "", "controller binary to upload")
+	binary := fs.String("binary", "", "Linux runtime binary to upload")
 	_ = fs.Parse(flagsFirst(args, "--targets", "--binary"))
 	if fs.NArg() != 1 {
 		fatal(errors.New("setup requires an executor node"))

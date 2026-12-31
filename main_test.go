@@ -33,6 +33,55 @@ func TestConfigPathUsesRouteName(t *testing.T) {
 	}
 }
 
+func TestConfigPathUsesHomeConfigDir(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", "")
+	t.Setenv("DETFER_CONFIG", "")
+	want := filepath.Join(home, ".config", "detfer", "config.toml")
+	if got := configPath(); got != want {
+		t.Fatalf("config path = %q, want %q", got, want)
+	}
+}
+
+func TestConfigPathRejectsRelativeXDGConfigHome(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", "relative-config")
+	t.Setenv("DETFER_CONFIG", "")
+	if got := configPath(); got != "config.toml" {
+		t.Fatalf("config path = %q", got)
+	}
+}
+
+func TestLegacyDarwinConfigPathIsUnusedOffDarwin(t *testing.T) {
+	if _, err := legacyDarwinConfigPath(); err == nil {
+		t.Fatal("expected legacy Darwin config path to be unused")
+	}
+}
+
+func TestConfigPathPrefersExistingDefaultOverLegacy(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", "")
+	t.Setenv("DETFER_CONFIG", "")
+	current := filepath.Join(home, ".config", "detfer", "config.toml")
+	if err := os.MkdirAll(filepath.Dir(current), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(current, []byte(""), 0600); err != nil {
+		t.Fatal(err)
+	}
+	legacy := filepath.Join(home, "Library", "Application Support", "detfer", "config.toml")
+	if err := os.MkdirAll(filepath.Dir(legacy), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(legacy, []byte(""), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if got := configPath(); got != current {
+		t.Fatalf("config path = %q, want %q", got, current)
+	}
+}
+
 func TestConfigInitWritesStarterFile(t *testing.T) {
 	root := t.TempDir()
 	path := filepath.Join(root, "detfer", "config.toml")

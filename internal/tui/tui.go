@@ -9,10 +9,13 @@ import (
 	"unicode/utf8"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/ybchaabane/detfer/internal/engine/rsync"
 	"github.com/ybchaabane/detfer/internal/protocol"
 	"github.com/ybchaabane/detfer/internal/store"
 	"github.com/ybchaabane/detfer/internal/termtext"
 )
+
+const formFields = 9
 
 type view string
 
@@ -50,6 +53,7 @@ type Model struct {
 	err           error
 
 	source, destination string
+	exclude, bwlimit    string
 	options             protocol.TransferSpec
 	focus               int
 }
@@ -344,6 +348,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.loading = false
 				m.source = ""
 				m.destination = ""
+				m.exclude = ""
+				m.bwlimit = ""
 				m.options = protocol.TransferSpec{DryRun: true}
 				m.focus = 0
 				m.err = nil
@@ -635,50 +641,131 @@ func (m Model) updateForm(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, tea.Quit
 	case "esc":
 		m.view = jobsView
-	case "tab", "down":
-		m.focus = (m.focus + 1) % 5
+	case "tab":
+		if m.completeLocation() {
+			return m, nil
+		}
+		m.focus = (m.focus + 1) % formFields
+	case "down":
+		m.focus = (m.focus + 1) % formFields
 	case "up":
-		m.focus = (m.focus + 4) % 5
+		m.focus = (m.focus + formFields - 1) % formFields
 	case "backspace":
-		if m.focus == 0 && len(m.source) > 0 {
-			_, width := utf8.DecodeLastRuneInString(m.source)
-			m.source = m.source[:len(m.source)-width]
-		}
-		if m.focus == 1 && len(m.destination) > 0 {
-			_, width := utf8.DecodeLastRuneInString(m.destination)
-			m.destination = m.destination[:len(m.destination)-width]
-		}
+		m.editText(func(value string) string {
+			if value == "" {
+				return value
+			}
+			_, width := utf8.DecodeLastRuneInString(value)
+			return value[:len(value)-width]
+		})
 	case "space", " ":
-		if m.focus == 0 {
-			m.source += " "
-		} else if m.focus == 1 {
-			m.destination += " "
+		if m.textFocus() {
+			m.editText(func(value string) string { return value + " " })
 		} else {
 			m.toggleOption()
 		}
 	case "enter":
-		if m.focus < 2 {
+		if m.textFocus() && m.focus < formFields-1 {
 			m.focus++
-		} else if m.focus < 4 {
+		} else if !m.textFocus() && m.focus < formFields-1 {
 			m.toggleOption()
 			m.focus++
 		} else if m.source == "" || m.destination == "" {
 			m.err = fmt.Errorf("source and destination are required")
+		} else if err := m.applyFormFlags(); err != nil {
+			m.err = err
 		} else {
 			m.err = nil
 			m.loading = true
 			return m, m.previewTransfer()
 		}
 	default:
-		if len(msg.Runes) > 0 {
-			if m.focus == 0 {
-				m.source += string(msg.Runes)
-			} else if m.focus == 1 {
-				m.destination += string(msg.Runes)
-			}
+		if len(msg.Runes) > 0 && m.textFocus() {
+			m.editText(func(value string) string { return value + string(msg.Runes) })
 		}
 	}
 	return m, nil
+}
+
+func (m Model) textFocus() bool {
+	return m.focus == 0 || m.focus == 1 || m.focus == 7 || m.focus == 8
+}
+
+func (m *Model) editText(edit func(string) string) {
+	switch m.focus {
+	case 0:
+		m.source = edit(m.source)
+	case 1:
+		m.destination = edit(m.destination)
+	case 7:
+		m.exclude = edit(m.exclude)
+	case 8:
+		m.bwlimit = edit(m.bwlimit)
+	}
+}
+
+func (m *Model) completeLocation() bool {
+	if m.focus != 0 && m.focus != 1 {
+		return false
+	}
+	current := m.source
+	if m.focus == 1 {
+		current = m.destination
+	}
+	completed := completeLocation(current, m.locations)
+	if completed == current {
+		return false
+	}
+	if m.focus == 0 {
+		m.source = completed
+	} else {
+		m.destination = completed
+	}
+	return true
+}
+
+func completeLocation(value string, locations []string) string {
+	if strings.Contains(value, ":") {
+		return value
+	}
+	var matches []string
+	for _, location := range locations {
+		if strings.HasPrefix(location, value) {
+			matches = append(matches, location)
+		}
+	}
+	if len(matches) == 0 {
+		return value
+	}
+	prefix := matches[0]
+	for _, match := range matches[1:] {
+		for !strings.HasPrefix(match, prefix) {
+			prefix = prefix[:len(prefix)-1]
+		}
+	}
+	if len(matches) == 1 {
+		return matches[0] + ":"
+	}
+	if prefix == value {
+		return value
+	}
+	return prefix
+}
+
+func (m *Model) applyFormFlags() error {
+	var exclude []string
+	for _, part := range strings.Split(m.exclude, ",") {
+		part = strings.TrimSpace(part)
+		if part != "" {
+			exclude = append(exclude, part)
+		}
+	}
+	if err := rsync.ValidateFlags(exclude, strings.TrimSpace(m.bwlimit)); err != nil {
+		return err
+	}
+	m.options.Exclude = exclude
+	m.options.BWLimit = strings.TrimSpace(m.bwlimit)
+	return nil
 }
 
 func (m *Model) toggleOption() {
@@ -689,6 +776,10 @@ func (m *Model) toggleOption() {
 		m.options.Contents = !m.options.Contents
 	case 4:
 		m.options.Verify = !m.options.Verify
+	case 5:
+		m.options.Compress = !m.options.Compress
+	case 6:
+		m.options.Checksum = !m.options.Checksum
 	}
 }
 
@@ -704,10 +795,14 @@ func (m Model) View() string {
 		b.WriteString(check("Overwrite", m.options.Overwrite, m.focus == 2))
 		b.WriteString(check("Contents", m.options.Contents, m.focus == 3))
 		b.WriteString(check("Verify SHA-256", m.options.Verify, m.focus == 4))
+		b.WriteString(check("Compress", m.options.Compress, m.focus == 5))
+		b.WriteString(check("Checksum", m.options.Checksum, m.focus == 6))
+		b.WriteString(field("Exclude", safeTerminalText(m.exclude), m.focus == 7))
+		b.WriteString(field("Bandwidth limit", safeTerminalText(m.bwlimit), m.focus == 8))
 		if m.loading {
 			b.WriteString("\nworking...\n")
 		} else {
-			b.WriteString("\nenter: next/preview  tab: next  space: toggle  esc: cancel\n")
+			b.WriteString("\nenter: next/preview  tab: complete location or next  space: toggle  esc: cancel\n")
 		}
 		if m.err != nil {
 			b.WriteString("\nerror: " + safeTerminalText(m.err.Error()) + "\n")
@@ -751,7 +846,7 @@ func (m Model) View() string {
 	}
 	if m.view == confirmView {
 		if m.confirmAction == "submit" {
-			return m.wrapLines(fmt.Sprintf("Submit this transfer? (y/N)\n\nSource:      %s\nDestination: %s\nOverwrite:   %t\nContents:    %t\nVerify:      %t\n", safeTerminalText(m.preview.Source), safeTerminalText(m.preview.Destination), m.options.Overwrite, m.options.Contents, m.options.Verify))
+			return m.wrapLines(fmt.Sprintf("Submit this transfer? (y/N)\n\nSource:      %s\nDestination: %s\nOverwrite:   %t\nContents:    %t\nVerify:      %t\nCompress:    %t\nChecksum:    %t\nExclude:     %s\nBWLimit:     %s\n", safeTerminalText(m.preview.Source), safeTerminalText(m.preview.Destination), m.options.Overwrite, m.options.Contents, m.options.Verify, m.options.Compress, m.options.Checksum, safeTerminalText(strings.Join(m.options.Exclude, ", ")), safeTerminalText(m.options.BWLimit)))
 		}
 		return fmt.Sprintf("%s %s? (y/N)\n", strings.ToUpper(m.confirmAction), m.confirmJobID)
 	}

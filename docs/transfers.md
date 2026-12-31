@@ -106,9 +106,12 @@ tail while it stays open. If the store stopped recording at 10 MiB, the view
 says the log was truncated.
 
 Press `n` to start a transfer. Enter `LOCATION:path` for the source and
-destination, use Tab to move between fields, and Space to toggle overwrite,
-contents, or SHA-256 verification. Space remains ordinary text in a path field.
-Enter on the last field runs a dry-run
+destination. Tab completes a location name from the local config when the
+field has no colon yet; otherwise Tab moves to the next field. Space toggles
+overwrite, contents, SHA-256 verification, compress, or checksum, and remains
+ordinary text in a path, exclude, or bandwidth field. Exclude accepts
+comma-separated rsync patterns. Bandwidth limit uses the same values as
+`cp --bwlimit`. Enter on the last field runs a dry-run
 preview. A successful, complete preview without a destination conflict can be
 submitted with `s`, followed by `y` at the confirmation. Use PageUp and
 PageDown to inspect every page of changes, `p` to refresh the preview, and

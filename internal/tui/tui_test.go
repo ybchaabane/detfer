@@ -227,7 +227,10 @@ func TestTransferFormRequiresPreviewAndKeepsOptions(t *testing.T) {
 	if !m.options.Overwrite {
 		t.Fatal("overwrite option was not toggled")
 	}
-	m.focus = 4
+	m.focus = 5
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{' '}})
+	m = updated.(Model)
+	m.exclude, m.bwlimit, m.focus = "*.tmp, scratch", "10m", 8
 	updated, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	if cmd == nil {
 		t.Fatal("expected preview command")
@@ -236,8 +239,34 @@ func TestTransferFormRequiresPreviewAndKeepsOptions(t *testing.T) {
 	if !strings.Contains(updated.View(), "Transfer preview") {
 		t.Fatal("preview view did not open")
 	}
-	if !transferer.options.DryRun || !transferer.options.Overwrite || transferer.submits != 0 {
+	if !transferer.options.DryRun || !transferer.options.Overwrite || !transferer.options.Compress || transferer.submits != 0 {
 		t.Fatalf("form bypassed preview or lost options: %+v", transferer)
+	}
+	if len(transferer.options.Exclude) != 2 || transferer.options.Exclude[0] != "*.tmp" || transferer.options.BWLimit != "10m" {
+		t.Fatalf("form lost rsync flags: %+v", transferer.options)
+	}
+}
+
+func TestFormTabCompletesLocationNames(t *testing.T) {
+	m := NewWithTransferer(fakeBackend{}, &fakeTransferer{}, []string{"alpha-work", "alpha-scratch", "gamma-project"})
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'n'}})
+	m = updated.(Model)
+	m.source = "g"
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyTab})
+	m = updated.(Model)
+	if m.source != "gamma-project:" || m.focus != 0 {
+		t.Fatalf("unique location was not completed: %+v", m)
+	}
+	m.source = "alpha"
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyTab})
+	m = updated.(Model)
+	if m.source != "alpha-" || m.focus != 0 {
+		t.Fatalf("shared prefix was not completed: %q", m.source)
+	}
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyTab})
+	m = updated.(Model)
+	if m.focus != 1 {
+		t.Fatalf("tab did not move on after completion stalled: focus=%d", m.focus)
 	}
 }
 

@@ -12,6 +12,7 @@ const (
 	Major           = 1
 	Minor           = 1
 	PreviewPageSize = 200
+	maxLine         = 1 << 20
 )
 
 type Request struct {
@@ -131,10 +132,21 @@ func Write(w io.Writer, value any) error {
 	_, err = fmt.Fprintf(w, "%s\n", b)
 	return err
 }
+
 func Read(r *bufio.Reader, value any) error {
-	line, err := r.ReadBytes('\n')
-	if err != nil {
-		return err
+	var line []byte
+	for {
+		chunk, err := r.ReadSlice('\n')
+		if len(line)+len(chunk) > maxLine {
+			return fmt.Errorf("RPC line exceeds %d bytes", maxLine)
+		}
+		line = append(line, chunk...)
+		if err == bufio.ErrBufferFull {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		return json.Unmarshal(line, value)
 	}
-	return json.Unmarshal(line, value)
 }

@@ -85,6 +85,8 @@ func main() {
 		fmt.Println(version)
 	case "config":
 		runConfig(os.Args[2:])
+	case "completion", "completions":
+		runCompletion(os.Args[2:])
 	case "endpoints":
 		runEndpoints(os.Args[2:])
 	case "plan":
@@ -148,6 +150,7 @@ Transfers:
 Maintenance:
   gc EXECUTOR        find stale jobs and sockets (--dry-run to preview)
   prune EXECUTOR     preview old records and runtimes (--apply to remove)
+  completion SHELL   print Bash, Zsh, or Fish completions
   version            print the version
 
 SRC and DST are LOCATION:PATH using locations from the config file.

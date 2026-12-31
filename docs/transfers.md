@@ -130,7 +130,8 @@ executor as current state.
 
 `COMPLETED` records a successful rsync exit. A detached job can be queried
 through a new controller connection with `status JOB`, and its output is
-available with `logs JOB`.
+available with `logs JOB`. `follow JOB --timeout DURATION` stops after that
+duration, exits nonzero, and leaves the job running.
 
 ## Cancellation and stale jobs
 

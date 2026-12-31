@@ -139,7 +139,7 @@ Transfers:
   jobs               list jobs on executor nodes
   status JOB         show a job's state and progress
   logs JOB           print a job's log
-  follow JOB         stream a job's log until it finishes
+  follow JOB         stream a job's log until it finishes or --timeout
   wait JOB           wait until a job finishes
   cancel JOB         stop a running job
   retry JOB          restart a failed, cancelled, or interrupted job
@@ -923,14 +923,22 @@ func runLogs(args []string) {
 func runFollow(args []string) {
 	fs := flag.NewFlagSet("follow", flag.ExitOnError)
 	stream := fs.String("stream", "stdout", "stdout or stderr")
-	_ = fs.Parse(flagsFirst(args, "--stream"))
+	timeout := fs.Duration("timeout", 0, "stop following after this duration and leave the job running")
+	_ = fs.Parse(flagsFirst(args, "--stream", "--timeout"))
 	if fs.NArg() != 1 {
 		fatal(errors.New("follow requires JOB"))
+	}
+	if *timeout < 0 {
+		fatal(errors.New("--timeout must be positive"))
 	}
 	c := loadConfig()
 	client, node := clientForJob(c, fs.Arg(0))
 	job := store.Job{ID: fs.Arg(0)}
 	var offset int64
+	var deadline time.Time
+	if *timeout > 0 {
+		deadline = time.Now().Add(*timeout)
+	}
 	for {
 		response, err := client.Call(context.Background(), node, protocol.Request{RequestID: fmt.Sprintf("%d", time.Now().UnixNano()), Method: "job.get", Params: map[string]string{"job_id": job.ID}})
 		if err != nil {
@@ -946,6 +954,10 @@ func runFollow(args []string) {
 		}
 		if terminal(job.State) {
 			break
+		}
+		if !deadline.IsZero() && !time.Now().Before(deadline) {
+			fmt.Fprintln(os.Stderr, "follow timed out; job is still running")
+			os.Exit(1)
 		}
 		time.Sleep(500 * time.Millisecond)
 	}

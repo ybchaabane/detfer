@@ -2,6 +2,54 @@
 
 Transfers are planned on the controller and executed on the selected remote
 executor. The controller is not part of the bulk data path.
+
+## Architecture
+
+The controller is the machine where you run `detfer`. It may be Linux or
+macOS. The executor is the Linux destination that runs the copy and keeps the
+job record. The source is the machine that holds the files being copied.
+
+Control connections carry planning, setup, job status, and logs. Bulk data
+moves only on the executor, or from the source to the executor.
+
+```mermaid
+flowchart LR
+  controller["Controller, Linux or macOS"]
+  executor["Executor, Linux destination"]
+  source["Source, SSH host"]
+
+  controller -->|"SSH control"| executor
+  executor -->|"SSH control, cross-node only"| source
+  source -->|"rsync data, cross-node pull"| executor
+```
+
+A cross-node copy is a pull. The executor authenticates to the source and
+runs rsync there. File data does not pass through the controller.
+
+```mermaid
+sequenceDiagram
+  participant C as Controller
+  participant E as Executor
+  participant S as Source
+  C->>E: preview or submit over SSH
+  E->>S: authenticate with forwarded agent
+  E->>S: rsync pull
+  S-->>E: file data
+  C->>E: later status, logs, cancel, or retry
+```
+
+When both locations are on the executor, rsync runs locally on that machine.
+The controller still uses SSH to submit and inspect the job. No second-hop
+SSH connection is opened.
+
+```mermaid
+flowchart LR
+  controller["Controller"]
+  executor["Executor"]
+  controller -->|"SSH control"| executor
+  executor -->|"local rsync"| executor
+```
+
 When both locations belong to the same executor, rsync runs locally there and
 does not open a second-hop SSH connection. Source and destination paths that
 overlap, including paths that overlap through symlinks, are rejected. A

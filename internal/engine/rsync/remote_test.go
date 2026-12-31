@@ -13,14 +13,14 @@ import (
 
 func TestRemotePullKeepsPathsOutOfSSHOption(t *testing.T) {
 	c := RemotePull("/home/u/.config/detfer/ssh/config", "alpha:/data/a b", "/project/a b")
-	if c.Program != "rsync" || c.Args[4] != "ssh -F /home/u/.config/detfer/ssh/config -o BatchMode=yes -v" || c.Args[6] != "alpha:/data/a b" || c.Args[7] != "/project/a b" {
+	if c.Program != "rsync" || c.Args[4] != "ssh -F /home/u/.config/detfer/ssh/config -o BatchMode=yes" || c.Args[6] != "alpha:/data/a b" || c.Args[7] != "/project/a b" {
 		t.Fatalf("unexpected command: %#v", c)
 	}
 }
 
 func TestRemotePullOptions(t *testing.T) {
 	c := RemotePullWithOptions("/home/u/config", "alpha:/data", "/project", Options{DryRun: true, Contents: true, Progress: true})
-	want := []string{"--archive", "--partial", "--protect-args", "--dry-run", "--out-format=%i %n", "--info=progress2", "-e", "ssh -F /home/u/config -o BatchMode=yes -v", "--", "alpha:/data/", "/project"}
+	want := []string{"--archive", "--partial", "--protect-args", "--dry-run", "--out-format=%i %n", "--info=progress2", "-e", "ssh -F /home/u/config -o BatchMode=yes", "--", "alpha:/data/", "/project"}
 	if len(c.Args) != len(want) {
 		t.Fatalf("args = %#v, want %#v", c.Args, want)
 	}
@@ -28,6 +28,10 @@ func TestRemotePullOptions(t *testing.T) {
 		if c.Args[i] != want[i] {
 			t.Fatalf("args[%d] = %q, want %q", i, c.Args[i], want[i])
 		}
+	}
+	verbose := RemotePullWithOptions("/home/u/config", "alpha:/data", "/project", Options{VerboseSSH: true})
+	if verbose.Args[4] != "ssh -F /home/u/config -o BatchMode=yes -v" {
+		t.Fatalf("verbose ssh = %q", verbose.Args[4])
 	}
 }
 

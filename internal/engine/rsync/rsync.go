@@ -13,6 +13,7 @@ type Options struct {
 	Contents    bool
 	Progress    bool
 	ControlPath string
+	VerboseSSH  bool
 	Exclude     []string
 	BWLimit     string
 	Compress    bool
@@ -70,7 +71,10 @@ func RemotePullWithOptions(managedConfig, source, destination string, options Op
 		args = append(args, "--info=progress2")
 	}
 	args = appendFlags(args, options)
-	remoteShell := "ssh -F " + managedConfig + " -o BatchMode=yes -v"
+	remoteShell := "ssh -F " + managedConfig + " -o BatchMode=yes"
+	if options.VerboseSSH {
+		remoteShell += " -v"
+	}
 	if options.ControlPath != "" {
 		remoteShell += " -S " + options.ControlPath + " -o ControlMaster=auto"
 	}

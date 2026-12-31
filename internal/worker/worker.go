@@ -73,7 +73,7 @@ func (s Service) Run(ctx context.Context, id string) error {
 	if err := recheckSource(ctx, job.Spec, source); err != nil {
 		return s.fail(job, err, "source path changed after confinement check")
 	}
-	options := rsync.Options{Contents: job.Spec.Contents, Progress: true, Exclude: job.Spec.Exclude, BWLimit: job.Spec.BWLimit, Compress: job.Spec.Compress, Checksum: job.Spec.Checksum}
+	options := rsync.Options{Contents: job.Spec.Contents, Progress: true, VerboseSSH: !job.Spec.Local, Exclude: job.Spec.Exclude, BWLimit: job.Spec.BWLimit, Compress: job.Spec.Compress, Checksum: job.Spec.Checksum}
 	if session != nil {
 		options.ControlPath = session.Socket
 	}
@@ -398,7 +398,7 @@ func sshAuthenticated(text string) bool {
 }
 
 func sshDebugLine(line string) bool {
-	return strings.HasPrefix(line, "debug1:") || strings.HasPrefix(line, "debug2:") || strings.HasPrefix(line, "debug3:") || strings.HasPrefix(line, "Authenticated to ") || strings.HasPrefix(line, "OpenSSH_")
+	return strings.HasPrefix(line, "debug1:") || strings.HasPrefix(line, "debug2:") || strings.HasPrefix(line, "debug3:") || strings.HasPrefix(line, "Authenticated to ") || strings.HasPrefix(line, "OpenSSH_") || strings.HasPrefix(line, "Transferred:") || strings.HasPrefix(line, "Bytes per second:")
 }
 
 type logWriter struct {

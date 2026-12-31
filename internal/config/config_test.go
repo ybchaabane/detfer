@@ -69,6 +69,22 @@ func TestLoadRejectsUnusedRemoteLocationKey(t *testing.T) {
 	}
 }
 
+func TestLoadRejectsUnsupportedTOML(t *testing.T) {
+	for _, body := range []string{
+		"[nodes.gamma]\nssh = gamma\n",
+		"[nodes.gamma]\nssh = \"gamma\"\nkeys = [\"a\"]\n",
+		"[nodes.gamma.extra]\nssh = \"gamma\"\n",
+	} {
+		path := filepath.Join(t.TempDir(), "config.toml")
+		if err := os.WriteFile(path, []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Load(path); err == nil {
+			t.Fatalf("expected %q to be rejected", body)
+		}
+	}
+}
+
 func TestLoadKeepsHashInsideQuotedRoot(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.toml")
 	body := "[nodes.gamma]\nssh = \"gamma\"\n\n[locations.work]\ntype = \"filesystem\"\nnode = \"gamma\"\nroot = \"/data/set#1\"\n"

@@ -4,7 +4,10 @@ Create a starter file with `detfer config init`, then validate it with
 `detfer config check`. The default path is `~/.config/detfer/config.toml`, or
 `$DETFER_CONFIG` when that variable is set.
 
-The configuration is TOML with separate node and location definitions:
+The configuration is TOML with separate node and location definitions.
+`detfer` reads the subset used by this file: `[nodes.name]` and
+`[locations.name]` tables, quoted strings, booleans, and `#` comments.
+Unquoted strings, arrays, inline tables, and dotted keys are rejected.
 
 ```toml
 [nodes.gamma]

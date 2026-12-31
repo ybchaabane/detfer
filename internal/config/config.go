@@ -105,11 +105,7 @@ func Load(path string) (Config, error) {
 				}
 				l.Root = text
 			case "remote":
-				text, err := asString(path, lineNo, key, parsed)
-				if err != nil {
-					return c, err
-				}
-				l.Remote = text
+				return c, fmt.Errorf("%s:%d: location key %q is unused; filesystem locations use root", path, lineNo, key)
 			default:
 				return c, fmt.Errorf("%s:%d: unknown location key %q", path, lineNo, key)
 			}

@@ -66,7 +66,8 @@ ssh-add -h gamma -h 'gamma>alpha' ~/.ssh/id_ed25519_alpha
 `-h` matches host names from `known_hosts`, not SSH aliases.
 
 Node and location names may contain letters, digits, `_` and `-`. SSH aliases
-may also contain `.` and `@`, and must not start with `-`.
+may also contain `.` and `@`, and must not start with `-`. Filesystem
+locations accept `type`, `node`, and `root`.
 
 Filesystem roots may use environment variables provided by the machine that
 owns the location. This is useful on HPC systems that expose project

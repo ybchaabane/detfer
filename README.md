@@ -1,5 +1,10 @@
 # detfer
 
+![detfer TUI demonstration](docs/demo.gif)
+
+The recording uses a local `alpha` and `gamma` environment. Recreate it with
+[`docs/demo/record.sh`](docs/demo/record.sh).
+
 Run rsync transfers between machines you reach over SSH. The destination runs
 the copy, so you can close your terminal and check the job later. For a transfer
 between two machines, the destination pulls directly from the source. When both

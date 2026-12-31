@@ -29,7 +29,7 @@ func (s Service) Run(ctx context.Context, id string) error {
 	if err := s.transition(job, store.Authenticating, "worker started"); err != nil {
 		return err
 	}
-	source, destination, err := ResolvePaths(job.Spec)
+	source, destination, err := ResolveTransfer(ctx, process.OSRunner{}, job.Spec)
 	if err != nil {
 		_, _ = s.Store.Update(id, func(j *store.Job) error { j.Error = err.Error(); j.UpdatedAt = time.Now(); return nil })
 		return s.transition(job, store.Failed, "configured path expansion failed")
@@ -228,17 +228,9 @@ func ResolvePaths(spec protocol.TransferSpec) (string, string, error) {
 	if spec.SourceRoot == "" || spec.SourcePath == "" || spec.DestinationRoot == "" || spec.DestinationPath == "" {
 		return "", "", fmt.Errorf("transfer path metadata is incomplete")
 	}
-	sourceRoot, err := pathenv.Expand(spec.SourceRoot)
-	if err != nil {
-		return "", "", fmt.Errorf("source root: %w", err)
-	}
 	destinationRoot, err := pathenv.Expand(spec.DestinationRoot)
 	if err != nil {
 		return "", "", fmt.Errorf("destination root: %w", err)
-	}
-	sourcePath, err := pathenv.Join(sourceRoot, spec.SourcePath)
-	if err != nil {
-		return "", "", fmt.Errorf("source path: %w", err)
 	}
 	destinationPath, err := pathenv.Join(destinationRoot, spec.DestinationPath)
 	if err != nil {
@@ -251,20 +243,26 @@ func ResolvePaths(spec protocol.TransferSpec) (string, string, error) {
 	if err := containedIn(destinationRoot, destinationPath); err != nil {
 		return "", "", fmt.Errorf("destination path: %w", err)
 	}
-	if spec.Local {
-		checked := filepath.Dir(sourcePath)
-		if spec.Contents {
-			checked = sourcePath
-		}
-		if err := containedIn(sourceRoot, checked); err != nil {
-			return "", "", fmt.Errorf("source path: %w", err)
-		}
+	if !spec.Local {
+		// Cross-node sources are expanded and confined on the source host.
+		return spec.Source, destinationPath, nil
 	}
-	source := sourcePath
-	if p := strings.IndexByte(spec.Source, ':'); !spec.Local && p > 0 {
-		source = spec.Source[:p] + ":" + source
+	sourceRoot, err := pathenv.Expand(spec.SourceRoot)
+	if err != nil {
+		return "", "", fmt.Errorf("source root: %w", err)
 	}
-	return source, destinationPath, nil
+	sourcePath, err := pathenv.Join(sourceRoot, spec.SourcePath)
+	if err != nil {
+		return "", "", fmt.Errorf("source path: %w", err)
+	}
+	checked := filepath.Dir(sourcePath)
+	if spec.Contents {
+		checked = sourcePath
+	}
+	if err := containedIn(sourceRoot, checked); err != nil {
+		return "", "", fmt.Errorf("source path: %w", err)
+	}
+	return sourcePath, destinationPath, nil
 }
 
 func ValidateLocalPaths(source, destination string) error {

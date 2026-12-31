@@ -147,7 +147,7 @@ func (s Service) Doctor(ctx context.Context, executor model.Node, targets []Targ
 			failures = append(failures, fmt.Errorf("%s second-hop authentication: %w", target.Node.Name, err))
 			continue
 		}
-		for _, tool := range [][]string{{"rsync", "--version"}, {"sha256sum", "--version"}, {"find", "--version"}} {
+		for _, tool := range [][]string{{"rsync", "--version"}, {"sha256sum", "--version"}, {"find", "--version"}, {"readlink", "--version"}, {"printenv", "PATH"}} {
 			args := append([]string{"ssh", "-T", "-F", managed, "-o", "BatchMode=yes", target.Node.Name}, tool...)
 			if _, err := s.Runner.Run(ctx, endpoint.Command(executor, args...)); err != nil {
 				failures = append(failures, fmt.Errorf("%s %s unavailable: %w", target.Node.Name, tool[0], err))

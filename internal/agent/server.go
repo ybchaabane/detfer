@@ -100,7 +100,7 @@ func (s Server) submit(response protocol.Response, raw any) protocol.Response {
 		response.Error = err.Error()
 		return response
 	}
-	source, destination, err := worker.ResolvePaths(submit.Spec)
+	source, destination, err := worker.ResolveTransfer(context.Background(), s.runner(), submit.Spec)
 	if err != nil {
 		response.Error = fmt.Sprintf("resolve transfer paths: %v", err)
 		return response
@@ -213,7 +213,7 @@ func (s Server) preview(response protocol.Response, raw any) protocol.Response {
 	if err := validateSpec(request.Spec); err != nil {
 		return errorResponse(response, err.Error())
 	}
-	source, destination, err := worker.ResolvePaths(request.Spec)
+	source, destination, err := worker.ResolveTransfer(context.Background(), s.runner(), request.Spec)
 	if err != nil {
 		return errorResponse(response, fmt.Sprintf("resolve transfer paths: %v", err))
 	}
@@ -240,6 +240,13 @@ func (s Server) preview(response protocol.Response, raw any) protocol.Response {
 	}
 	previewResult.Executor = s.Executor
 	return result(response, previewResult)
+}
+
+func (s Server) runner() process.Runner {
+	if s.Runner != nil {
+		return s.Runner
+	}
+	return process.OSRunner{}
 }
 
 func (s Server) previewService() preview.Service {

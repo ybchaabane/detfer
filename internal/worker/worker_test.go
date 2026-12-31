@@ -166,7 +166,7 @@ func TestResolvePathsExpandsExecutorEnvironment(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if source != "alpha:/project/example/source" || destination != "/work/example/result" {
+	if source != "alpha:$PROJECT/source" || destination != "/work/example/result" {
 		t.Fatalf("resolved paths = %q and %q", source, destination)
 	}
 }

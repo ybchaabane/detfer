@@ -4,7 +4,9 @@ Transfers are planned on the controller and executed on the selected remote
 executor. The controller is not part of the bulk data path.
 When both locations belong to the same executor, rsync runs locally there and
 does not open a second-hop SSH connection. Source and destination paths that
-overlap, including paths that overlap through symlinks, are rejected.
+overlap, including paths that overlap through symlinks, are rejected. A
+cross-node source is resolved on the source host: environment roots expand
+there, and a symlink that leaves the location root is rejected.
 
 ## Copy modes
 
@@ -52,8 +54,9 @@ counts, and up to 200 proposed per-path additions, updates, or metadata changes.
 `expires_at`, `counts`, `changes`, `next_offset`, and `complete`. The executor
 keeps a private preview record for one hour; later preview, page, GC, or prune
 calls remove expired records. A failed dry run or unrecognized output is marked
-incomplete rather than presented as a full change list. Environment-root
-variables such as `$PROJECT` and `$WORK` are expanded on the executor.
+incomplete rather than presented as a full change list. Destination
+environment-root variables such as `$WORK` expand on the executor. Cross-node
+source roots such as `$PROJECT` expand on the source host.
 
 ## Progress
 

@@ -54,8 +54,8 @@ ssh-add -h gamma -h 'gamma>alpha' ~/.ssh/id_ed25519_alpha
 Node and location names may contain letters, digits, `_` and `-`. SSH aliases
 may also contain `.` and `@`, and must not start with `-`.
 
-Filesystem roots may use environment variables provided by the machine where
-the transfer worker runs. This is useful on HPC systems that expose project
+Filesystem roots may use environment variables provided by the machine that
+owns the location. This is useful on HPC systems that expose project
 and scratch filesystems through variables such as `PROJECT`, `WORK`, or
 `SCRATCH`:
 
@@ -72,10 +72,11 @@ root = "${WORK}/route-xfer"
 ```
 
 The controller does not expand these values. It sends the configured
-expression to the executor, which expands it immediately before starting
-rsync. An unset or empty variable fails the job rather than becoming an empty
-path. Values are passed to rsync as arguments; they are never evaluated as a
-shell command.
+expression to the executor. The destination root expands on the executor.
+A cross-node source root expands on the source host, which also checks that
+the resolved path stays inside that root. An unset or empty variable fails
+the job rather than becoming an empty path. Values are passed to rsync as
+arguments; they are never evaluated as a shell command.
 
 Environment variables are intentionally supported for filesystem roots, not
 for arbitrary source or destination text. Paths supplied after the location

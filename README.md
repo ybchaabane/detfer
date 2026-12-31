@@ -23,9 +23,10 @@ you do this kind of transfer often, you might find it useful too.
    names. See the [configuration guide](docs/configuration.md) for all options.
 3. Check that the SSH aliases work from your controller and that their verified
    host keys are in `~/.ssh/known_hosts`. The destination needs Linux, rsync,
-   and `flock`. A cross-node copy also needs OpenSSH, rsync on the source, and
-   an SSH agent with the required identities. Enable `forward_agent` only on a
-   destination you trust with access to that agent.
+   and `flock`. A cross-node copy also needs OpenSSH, rsync, GNU `find`,
+   `sha256sum`, and `readlink` on the source, and an SSH agent with the
+   required identities. Enable `forward_agent` only on a destination you trust
+   with access to that agent.
 
 From the directory containing the extracted or built binary, install the
 runtime on the destination and check the route:

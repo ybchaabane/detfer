@@ -278,18 +278,28 @@ func (s Service) CheckLocations(ctx context.Context, executor model.Node, target
 }
 
 func (s Service) checkLocationRoot(ctx context.Context, executor model.Node, managed string, target Target, location model.Location, mode string) error {
-	remote := []string{"sh", "-c", shellQuote(locationRootScript), "sh", shellQuote(location.Root), shellQuote(mode)}
+	inner := "sh -c " + shellQuote(locationRootScript) + " sh " + shellQuote(location.Root) + " " + shellQuote(mode)
+	var command process.Command
 	if location.Node != executor.Name {
 		if !safeAlias(target.Node.Name) {
 			return fmt.Errorf("unsafe target alias %q", target.Node.Name)
 		}
-		args := []string{"ssh", "-T", "-F", managed, "-o", "BatchMode=yes", target.Node.Name}
-		args = append(args, remote...)
-		_, err := s.Runner.Run(ctx, endpoint.Command(executor, args...))
+		// Controller SSH concatenates remote arguments, and the hop SSH does
+		// the same. Quote the hop command for the executor shell so the
+		// script and root stay single arguments on the source host.
+		hop := "ssh -T -F " + shellQuote(managed) + " -o BatchMode=yes " + shellQuote(target.Node.Name) + " " + shellQuote(inner)
+		command = endpoint.Command(executor, "sh", "-c", shellQuote(hop))
+	} else {
+		command = endpoint.Command(executor, "sh", "-c", shellQuote(inner))
+	}
+	result, err := s.Runner.Run(ctx, command)
+	if err != nil {
+		if detail := strings.TrimSpace(string(result.Stderr)); detail != "" {
+			return fmt.Errorf("%s", detail)
+		}
 		return err
 	}
-	_, err := s.Runner.Run(ctx, endpoint.Command(executor, remote...))
-	return err
+	return nil
 }
 
 func (s Service) remoteHome(ctx context.Context, node model.Node) (string, error) {

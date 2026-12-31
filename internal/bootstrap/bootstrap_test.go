@@ -113,8 +113,8 @@ type locationRunner struct {
 }
 
 func (r *locationRunner) Run(ctx context.Context, c process.Command) (process.Result, error) {
-	if r.failWrite && len(c.Args) > 0 && c.Args[len(c.Args)-1] == "'write'" {
-		return process.Result{}, os.ErrPermission
+	if r.failWrite && strings.Contains(strings.Join(c.Args, " "), "write") {
+		return process.Result{Stderr: []byte("location root /project is not writable")}, os.ErrPermission
 	}
 	return r.recordingRunner.Run(ctx, c)
 }
@@ -122,12 +122,30 @@ func (r *locationRunner) Run(ctx context.Context, c process.Command) (process.Re
 func TestCheckLocationsRequiresWritableExecutorRoots(t *testing.T) {
 	runner := &locationRunner{failWrite: true}
 	failures := (Service{Runner: runner}).CheckLocations(context.Background(), model.Node{Name: "gamma", SSH: "gamma"}, nil, []model.Location{{Name: "project", Node: "gamma", Root: "/project"}})
-	if len(failures) != 1 || !strings.Contains(failures[0].Error(), "location project") {
+	if len(failures) != 1 || !strings.Contains(failures[0].Error(), "location project") || !strings.Contains(failures[0].Error(), "not writable") {
 		t.Fatalf("failures = %v", failures)
 	}
 	runner.failWrite = false
 	failures = (Service{Runner: runner}).CheckLocations(context.Background(), model.Node{Name: "gamma", SSH: "gamma"}, nil, []model.Location{{Name: "project", Node: "gamma", Root: "/project"}, {Name: "other", Node: "alpha", Root: "/data"}})
 	if len(failures) != 0 {
 		t.Fatalf("unexpected failures = %v", failures)
+	}
+}
+
+func TestCheckLocationsQuotesHopRootChecks(t *testing.T) {
+	runner := &recordingRunner{}
+	failures := (Service{Runner: runner}).CheckLocations(context.Background(), model.Node{Name: "gamma", SSH: "gamma"}, []Target{{Node: model.Node{Name: "alpha"}}}, []model.Location{{Name: "data", Node: "alpha", Root: "$HOME/data"}})
+	if len(failures) != 0 {
+		t.Fatalf("failures = %v", failures)
+	}
+	var hop string
+	for _, call := range runner.calls {
+		joined := strings.Join(call.Args, " ")
+		if strings.Contains(joined, "alpha") && strings.Contains(joined, "$HOME/data") {
+			hop = joined
+		}
+	}
+	if hop == "" || !strings.Contains(hop, "sh -c") {
+		t.Fatalf("hop check was not quoted through the executor: %q", hop)
 	}
 }

@@ -39,9 +39,13 @@ Set `executor = true` on nodes that should appear in the combined `jobs` list
 and TUI. Source-only nodes leave it false. Any configured node can still be
 queried explicitly with `--executor NODE`.
 
-The destination node is the executor. For a cross-node route, it needs
-`forward_agent = true` so its worker can authenticate to the source. A
-same-node copy does not need agent forwarding. `setup --local-only` and
+A cross-node pull uses the destination as the executor. That node needs
+`forward_agent = true` so its worker can authenticate to the source. If the
+destination is not an executor and the source is, detfer pushes from the
+source instead. The source then needs `forward_agent = true` so its worker
+can authenticate to the destination. If the destination is an executor,
+detfer keeps the pull even when the source is also an executor. A same-node
+copy does not need agent forwarding. `setup --local-only` and
 `doctor --local-only` do not require a local SSH agent.
 `public_key` selects an identity already loaded in the controller's SSH agent;
 only the public key is installed on the executor. `setup` also needs verified
@@ -129,8 +133,9 @@ name remain ordinary relative paths.
 
 These examples use placeholder SSH aliases and paths. Matching files are in
 [`examples/`](../examples/). Replace aliases and roots with values that
-already work from the controller. The destination node is the executor and
-must be Linux. `doctor` expands each location root on its owning host, so
+already work from the controller. The executor must be Linux. For a pull
+that is the destination; for a push it is the source. `doctor` expands each
+location root on its owning host, so
 HPC variables such as `$PROJECT` must be set there.
 
 ### HPC cluster

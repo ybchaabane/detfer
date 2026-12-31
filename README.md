@@ -5,10 +5,11 @@
 [![License](https://img.shields.io/github/license/ybchaabane/detfer)](LICENSE)
 [![Go](https://img.shields.io/github/go-mod/go-version/ybchaabane/detfer)](go.mod)
 
-Detached rsync transfers over SSH. The Linux destination runs the copy, so
-the controller can disconnect and check the job later. Cross-node data moves
+Detached rsync transfers over SSH. A Linux executor runs the copy, so the
+controller can disconnect and check the job later. Cross-node data moves
 directly from the source to the destination. Same-node copies stay on that
-machine.
+machine. The destination pulls when it is an executor; otherwise the source
+can push if it is an executor.
 
 ![detfer TUI demonstration](docs/demo.gif)
 
@@ -87,10 +88,12 @@ controller-to-executor SSH connection.
 - [Manual SSH smoke tests](docs/manual-testing.md)
 - [Project roadmap](https://github.com/ybchaabane/detfer/issues)
 
-The supported routes are same-node copies, direct pulls, and pulls through a
-configured jump node. The destination must be able to reach the source over
-SSH, either directly or through `proxy_jump`. If an intermediate executor can
-reach both sides, two ordinary jobs can stage the copy; see
+The supported routes are same-node copies, direct pulls, pulls through a
+configured jump node, and source-side pushes. A pull needs the destination
+to reach the source over SSH, either directly or through `proxy_jump`. A
+push is used when only the source is an executor and it can reach the
+destination. If an intermediate executor can reach both sides, two ordinary
+jobs can stage the copy; see
 [routes and reachability](docs/transfers.md#routes-and-reachability).
 Go tests include a synthetic detached transfer that runs without SSH hosts.
 Disposable SSH integration tests run with `go test -tags=integration`.

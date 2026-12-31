@@ -6,16 +6,18 @@ executor. The controller is not part of the bulk data path.
 ## Architecture
 
 The controller is the machine where you run `detfer`. It may be Linux or
-macOS. The executor is the Linux destination that runs the copy and keeps the
-job record. The source is the machine that holds the files being copied.
+macOS. The executor is the Linux node that runs the copy and keeps the job
+record. For a pull, that node is the destination. For a push, it is the
+source. The source is the machine that holds the files being copied.
 
 Control connections carry planning, setup, job status, and logs. Bulk data
-moves only on the executor, or from the source to the executor.
+moves only on the executor, from the source to the destination, or from the
+source executor to the destination.
 
 ```mermaid
 flowchart LR
   controller["Controller, Linux or macOS"]
-  executor["Executor, Linux destination"]
+  executor["Executor, Linux destination or source"]
   source["Source, SSH host"]
 
   controller -->|"SSH control"| executor
@@ -23,8 +25,9 @@ flowchart LR
   source -->|"rsync data, cross-node pull"| executor
 ```
 
-A cross-node copy is a pull. The executor authenticates to the source and
-runs rsync there. File data does not pass through the controller.
+A cross-node copy is a pull when the destination is an executor. The
+destination authenticates to the source and runs rsync there. File data does
+not pass through the controller.
 
 ```mermaid
 sequenceDiagram
@@ -36,6 +39,22 @@ sequenceDiagram
   E->>S: rsync pull
   S-->>E: file data
   C->>E: later status, logs, cancel, or retry
+```
+
+When only the source is an executor, the copy is a push. The source
+authenticates to the destination and runs rsync there. File data still does
+not pass through the controller.
+
+```mermaid
+sequenceDiagram
+  participant C as Controller
+  participant S as Source executor
+  participant D as Destination
+  C->>S: preview or submit over SSH
+  S->>D: authenticate with forwarded agent
+  S->>D: rsync push
+  S-->>D: file data
+  C->>S: later status, logs, cancel, or retry
 ```
 
 When both locations are on the executor, rsync runs locally on that machine.
@@ -56,14 +75,32 @@ overlap, including paths that overlap through symlinks, are rejected. A
 cross-node source is resolved on the source host: environment roots expand
 there, and a symlink that leaves the location root is rejected. The worker
 repeats that check immediately before rsync starts and fails the job if the
-resolved path changed.
+resolved path changed. A push destination is resolved on the destination
+host in the same way.
 
 ## Routes and reachability
 
-The supported routes are same-node copies, direct pulls, and pulls through a
-configured jump node. A pull requires the destination to open SSH to the
-source, either directly or through `proxy_jump`. `setup` and `doctor` check
-that hop with the executor's managed SSH config.
+The supported routes are same-node copies, direct pulls, pulls through a
+configured jump node, and source-side pushes. A pull requires the destination
+to open SSH to the source, either directly or through `proxy_jump`. A push
+is used when only the source is marked `executor = true` and the destination
+is not. The source then opens SSH to the destination and writes the files
+there. If the destination is an executor, detfer keeps the destination pull
+even when the source is also an executor. `setup` and `doctor` check the
+second hop with the executor's managed SSH config.
+
+For a push, install the runtime on the source:
+
+```bash
+detfer setup alpha --targets alpha,gamma --binary ./detfer-linux
+detfer doctor alpha --targets alpha,gamma
+detfer cp --verify alpha-work:run42 gamma-project:run42
+```
+
+The source needs `forward_agent = true` so its worker can authenticate to
+the destination. The destination needs Linux, OpenSSH, and rsync. `doctor`
+checks that the destination roots are writable. Job records stay on the
+source executor.
 
 If the destination cannot reach the source, an intermediate Linux executor
 that can reach both sides can stage the copy as two ordinary jobs. The

@@ -922,7 +922,7 @@ func runLogs(args []string) {
 
 func runFollow(args []string) {
 	fs := flag.NewFlagSet("follow", flag.ExitOnError)
-	stream := fs.String("stream", "stdout", "stdout or stderr")
+	stream := fs.String("stream", "both", "stdout, stderr, or both")
 	timeout := fs.Duration("timeout", 0, "stop following after this duration and leave the job running")
 	_ = fs.Parse(flagsFirst(args, "--stream", "--timeout"))
 	if fs.NArg() != 1 {
@@ -931,10 +931,14 @@ func runFollow(args []string) {
 	if *timeout < 0 {
 		fatal(errors.New("--timeout must be positive"))
 	}
+	streams, err := followStreams(*stream)
+	if err != nil {
+		fatal(err)
+	}
 	c := loadConfig()
 	client, node := clientForJob(c, fs.Arg(0))
 	job := store.Job{ID: fs.Arg(0)}
-	var offset int64
+	offsets := map[string]int64{}
 	var deadline time.Time
 	if *timeout > 0 {
 		deadline = time.Now().Add(*timeout)
@@ -947,10 +951,18 @@ func runFollow(args []string) {
 		if err := json.Unmarshal(response.Result, &job); err != nil {
 			fatal(err)
 		}
-		chunk := readLog(client, node, job.ID, *stream, offset, 64*1024)
-		if chunk.Data != "" {
-			fmt.Print(termtext.ForFile(os.Stdout, chunk.Data))
-			offset = chunk.NextOffset
+		for _, name := range streams {
+			chunk := readLog(client, node, job.ID, name, offsets[name], 64*1024)
+			if chunk.Data == "" {
+				continue
+			}
+			text := termtext.ForFile(os.Stdout, chunk.Data)
+			if len(streams) > 1 {
+				fmt.Printf("[%s]\n%s", name, text)
+			} else {
+				fmt.Print(text)
+			}
+			offsets[name] = chunk.NextOffset
 		}
 		if terminal(job.State) {
 			break
@@ -960,6 +972,17 @@ func runFollow(args []string) {
 			os.Exit(1)
 		}
 		time.Sleep(500 * time.Millisecond)
+	}
+}
+
+func followStreams(stream string) ([]string, error) {
+	switch stream {
+	case "both", "":
+		return []string{"stdout", "stderr"}, nil
+	case "stdout", "stderr":
+		return []string{stream}, nil
+	default:
+		return nil, fmt.Errorf("follow --stream must be stdout, stderr, or both")
 	}
 }
 

@@ -110,6 +110,20 @@ func TestVerificationRequiresRemoteCapability(t *testing.T) {
 	}
 }
 
+func TestFollowStreamsDefaultsToBoth(t *testing.T) {
+	got, err := followStreams("both")
+	if err != nil || len(got) != 2 || got[0] != "stdout" || got[1] != "stderr" {
+		t.Fatalf("both = %v, %v", got, err)
+	}
+	got, err = followStreams("stderr")
+	if err != nil || len(got) != 1 || got[0] != "stderr" {
+		t.Fatalf("stderr = %v, %v", got, err)
+	}
+	if _, err := followStreams("events"); err == nil {
+		t.Fatal("expected invalid stream to fail")
+	}
+}
+
 func TestOrdinarySubmitRequiresJobSubmitCapability(t *testing.T) {
 	got := transferCapabilities(protocol.TransferSpec{})
 	if len(got) != 1 || got[0] != "job.submit" {

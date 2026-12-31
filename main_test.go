@@ -209,4 +209,37 @@ func TestRootedPathRejectsTraversal(t *testing.T) {
 	if _, err := rootedPath("/project/data", "../escape"); err == nil {
 		t.Fatal("expected traversal rejection")
 	}
+	got, err := rootedPath("/project/data", "run42")
+	if err != nil || got != "/project/data/run42" {
+		t.Fatalf("rooted path = %q, %v", got, err)
+	}
+}
+
+func TestFlagsFirstKeepsValuesWithCommands(t *testing.T) {
+	got := flagsFirst([]string{"JOB", "--timeout", "2s", "--stream", "stderr"}, "--timeout", "--stream")
+	want := []string{"--timeout", "2s", "--stream", "stderr", "JOB"}
+	if strings.Join(got, " ") != strings.Join(want, " ") {
+		t.Fatalf("flagsFirst = %v", got)
+	}
+}
+
+func TestTerminalStates(t *testing.T) {
+	for _, state := range []store.State{store.Completed, store.AuthRequired, store.Failed, store.Cancelled, store.Interrupted} {
+		if !terminal(state) {
+			t.Fatalf("%s should be terminal", state)
+		}
+	}
+	for _, state := range []store.State{store.Submitted, store.Authenticating, store.Running, store.Verifying} {
+		if terminal(state) {
+			t.Fatalf("%s should still be running", state)
+		}
+	}
+}
+
+func TestTransferCapabilitiesIncludeSelectedFlags(t *testing.T) {
+	got := transferCapabilities(protocol.TransferSpec{Verify: true, Compress: true, Exclude: []string{"tmp"}, Local: true})
+	want := []string{"job.submit", "transfer.local", "transfer.verify.sha256", "transfer.rsync.flags"}
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Fatalf("capabilities = %v", got)
+	}
 }

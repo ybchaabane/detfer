@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -26,6 +27,40 @@ func TestConfigPathUsesRouteName(t *testing.T) {
 	t.Setenv("DETFER_CONFIG", override)
 	if got := configPath(); got != override {
 		t.Fatalf("config override = %q", got)
+	}
+}
+
+func TestConfigInitWritesStarterFile(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "detfer", "config.toml")
+	if err := writeExampleConfig(path, false); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0600 {
+		t.Fatalf("config mode = %o", info.Mode().Perm())
+	}
+	if _, err := config.Load(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeExampleConfig(path, false); err == nil {
+		t.Fatal("expected existing config to be kept")
+	}
+	if err := os.WriteFile(path, []byte("stale"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeExampleConfig(path, true); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != exampleConfig {
+		t.Fatal("force did not restore the starter config")
 	}
 }
 

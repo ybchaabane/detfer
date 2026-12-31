@@ -17,10 +17,11 @@ you do this kind of transfer often, you might find it useful too.
    source with Go 1.26 or newer, run
    `CGO_ENABLED=0 go install github.com/ybchaabane/detfer@latest`, or
    `CGO_ENABLED=0 go build -o detfer .` in a checkout.
-2. Copy the [example config](examples/config.toml) to
-   `~/.config/detfer/config.toml` and replace the SSH aliases and filesystem
-   roots with your own. The commands below use the example's node and location
-   names. See the [configuration guide](docs/configuration.md) for all options.
+2. Run `./detfer config init` and edit `~/.config/detfer/config.toml`, replacing
+   the SSH aliases and filesystem roots with your own. The commands below use
+   the example's node and location names. See the
+   [configuration guide](docs/configuration.md) for all options. Then run
+   `./detfer config check`.
 3. Check that the SSH aliases work from your controller and that their verified
    host keys are in `~/.ssh/known_hosts`. The destination needs Linux, rsync,
    and `flock`. A cross-node copy also needs OpenSSH, rsync, GNU `find`,

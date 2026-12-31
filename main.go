@@ -80,6 +80,8 @@ func main() {
 			return
 		}
 		fmt.Println(version)
+	case "config":
+		runConfig(os.Args[2:])
 	case "endpoints":
 		runEndpoints(os.Args[2:])
 	case "plan":
@@ -120,6 +122,8 @@ Usage:
   detfer COMMAND [options] [arguments]
 
 Setup:
+  config init        write a starter config file
+  config check       validate the config file
   setup EXECUTOR     install the runtime and SSH settings on an executor
   doctor EXECUTOR    check that an executor and its routes are ready
   endpoints          list configured nodes and locations
@@ -164,7 +168,7 @@ func loadConfig() config.Config {
 	c, err := config.Load(path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			fatal(fmt.Errorf("config file %s not found; copy examples/config.toml or set DETFER_CONFIG", path))
+			fatal(fmt.Errorf("config file %s not found; run detfer config init or set DETFER_CONFIG", path))
 		}
 		fatal(err)
 	}

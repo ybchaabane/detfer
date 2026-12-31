@@ -1,5 +1,9 @@
 # Configuration
 
+Create a starter file with `detfer config init`, then validate it with
+`detfer config check`. The default path is `~/.config/detfer/config.toml`, or
+`$DETFER_CONFIG` when that variable is set.
+
 The configuration is TOML with separate node and location definitions:
 
 ```toml

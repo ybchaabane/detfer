@@ -34,7 +34,8 @@ queried explicitly with `--executor NODE`.
 
 The destination node is the executor. For a cross-node route, it needs
 `forward_agent = true` so its worker can authenticate to the source. A
-same-node copy does not need agent forwarding.
+same-node copy does not need agent forwarding. `setup --local-only` and
+`doctor --local-only` do not require a local SSH agent.
 `public_key` selects an identity already loaded in the controller's SSH agent;
 only the public key is installed on the executor. `setup` also needs verified
 host-key records for its targets in the controller's `~/.ssh/known_hosts`.

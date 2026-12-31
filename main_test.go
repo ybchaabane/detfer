@@ -171,6 +171,16 @@ func TestWaitTimeoutLeavesARunningJob(t *testing.T) {
 	}
 }
 
+func TestLocalOnlySkipsLocalAgentCheck(t *testing.T) {
+	t.Setenv("SSH_AUTH_SOCK", "")
+	if err := requireLocalAgent(true); err != nil {
+		t.Fatal(err)
+	}
+	if err := requireLocalAgent(false); err == nil {
+		t.Fatal("cross-node setup should still require a local SSH agent")
+	}
+}
+
 func TestRootedPathRejectsTraversal(t *testing.T) {
 	if _, err := rootedPath("/project/data", "run/../.. /escape"); err == nil {
 		t.Fatal("expected traversal rejection")

@@ -316,7 +316,7 @@ func runSetup(args []string) {
 		fatal(errors.New("setup requires --binary PATH"))
 	}
 	c := loadConfig()
-	if err := localAgentCheck(); err != nil {
+	if err := requireLocalAgent(*localOnly); err != nil {
 		fatal(err)
 	}
 	executor, ok := c.Nodes[fs.Arg(0)]
@@ -350,7 +350,7 @@ func runDoctor(args []string) {
 		fatal(errors.New("doctor requires an executor node"))
 	}
 	c := loadConfig()
-	if err := localAgentCheck(); err != nil {
+	if err := requireLocalAgent(*localOnly); err != nil {
 		fmt.Fprintln(os.Stderr, "✗", termtext.ForFile(os.Stderr, err.Error()))
 		os.Exit(1)
 	}
@@ -385,6 +385,13 @@ func runDoctor(args []string) {
 		os.Exit(1)
 	}
 	fmt.Println("doctor: ready")
+}
+
+func requireLocalAgent(localOnly bool) error {
+	if localOnly {
+		return nil
+	}
+	return localAgentCheck()
 }
 
 func localAgentCheck() error {

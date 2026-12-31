@@ -28,7 +28,10 @@ func ParseProgress(line string) (Progress, bool) {
 			continue
 		}
 		if !gotBytes {
-			value, err := strconv.ParseInt(strings.ReplaceAll(field, ",", ""), 10, 64)
+			raw := strings.ReplaceAll(field, ",", "")
+			raw = strings.TrimSuffix(raw, "B")
+			raw = strings.TrimSuffix(raw, "b")
+			value, err := strconv.ParseInt(raw, 10, 64)
 			if err == nil && value >= 0 {
 				progress.BytesTransferred = value
 				gotBytes = true

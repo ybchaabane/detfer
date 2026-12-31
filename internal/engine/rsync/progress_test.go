@@ -10,6 +10,13 @@ func TestParseProgress(t *testing.T) {
 	if got.BytesTransferred != 1024 || got.Percent != 25 || got.TotalBytes != 4096 {
 		t.Fatalf("progress = %+v", got)
 	}
+	got, ok = ParseProgress("        426,044B   6%    391KB/s    0:00:15")
+	if !ok {
+		t.Fatal("expected progress with a byte suffix")
+	}
+	if got.BytesTransferred != 426044 || got.Percent != 6 {
+		t.Fatalf("suffixed progress = %+v", got)
+	}
 }
 
 func TestParseProgressRejectsMalformedOutput(t *testing.T) {

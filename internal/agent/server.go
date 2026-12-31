@@ -363,7 +363,7 @@ func (s Server) launch(job store.Job) error {
 }
 
 func (s Server) waitForWorkerReady(id string) error {
-	deadline := time.Now().Add(10 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for time.Now().Before(deadline) {
 		job, err := s.Store.Get(id)
 		if err != nil {
@@ -378,7 +378,7 @@ func (s Server) waitForWorkerReady(id string) error {
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
-	return fmt.Errorf("worker did not become ready within 10 seconds")
+	return fmt.Errorf("worker did not become ready within 30 seconds")
 }
 func (s Server) list(response protocol.Response) protocol.Response {
 	if s.Store == nil {

@@ -68,7 +68,7 @@ func OpenSession(ctx context.Context, managedConfig, source string) (*Session, e
 	_ = log.Close()
 	s := &Session{Socket: socket, dir: dir, cmd: cmd, done: make(chan error, 1), PID: cmd.Process.Pid, Start: start}
 	go func() { s.done <- cmd.Wait() }()
-	deadline := time.NewTimer(10 * time.Second)
+	deadline := time.NewTimer(30 * time.Second)
 	defer deadline.Stop()
 	tick := time.NewTicker(50 * time.Millisecond)
 	defer tick.Stop()
@@ -82,8 +82,13 @@ func OpenSession(ctx context.Context, managedConfig, source string) (*Session, e
 			}
 			return nil, fmt.Errorf("establish verification SSH session: %w: %s", err, strings.TrimSpace(string(logData)))
 		case <-deadline.C:
+			logData, _ := os.ReadFile(filepath.Join(dir, "startup.log"))
 			_ = s.Close()
-			return nil, fmt.Errorf("verification SSH session did not become ready")
+			detail := strings.TrimSpace(string(logData))
+			if detail == "" {
+				return nil, fmt.Errorf("verification SSH session did not become ready")
+			}
+			return nil, fmt.Errorf("verification SSH session did not become ready: %s", detail)
 		case <-ctx.Done():
 			_ = s.Close()
 			return nil, ctx.Err()

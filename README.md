@@ -1,14 +1,24 @@
 # detfer
 
+[![CI](https://github.com/ybchaabane/detfer/actions/workflows/ci.yml/badge.svg)](https://github.com/ybchaabane/detfer/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/ybchaabane/detfer)](https://github.com/ybchaabane/detfer/releases)
+[![License](https://img.shields.io/github/license/ybchaabane/detfer)](LICENSE)
+[![Go](https://img.shields.io/github/go-mod/go-version/ybchaabane/detfer)](go.mod)
+
+Detached rsync transfers over SSH. The Linux destination runs the copy, so
+the controller can disconnect and check the job later. Cross-node data moves
+directly from the source to the destination. Same-node copies stay on that
+machine.
+
 ![detfer TUI demonstration](docs/demo.gif)
 
 The recording uses a local `alpha` and `gamma` environment. Recreate it with
 [`docs/demo/record.sh`](docs/demo/record.sh).
 
-Run rsync transfers between machines you reach over SSH. The destination runs
-the copy, so you can close your terminal and check the job later. For a transfer
-between two machines, the destination pulls directly from the source. When both
-paths are on the same machine, it runs a local copy there.
+The controller may be Linux or macOS. Executors must be Linux. See
+[transfer architecture](docs/transfers.md#architecture) for the control and
+data paths, and [alternatives](docs/alternatives.md) for how this differs
+from rsync, scp, rclone, and Globus.
 
 I started this tool a few months ago because I wanted to move files between
 machines without sending the data through my laptop or keeping a terminal open.
@@ -17,18 +27,22 @@ you do this kind of transfer often, you might find it useful too.
 
 ## Quickstart
 
-1. Download the Linux or macOS amd64 or arm64 controller binary from
-   [GitHub Releases](https://github.com/ybchaabane/detfer/releases) and
-   [check the archive checksum](docs/release.md#install). Executors still need
-   a Linux runtime; `setup --binary` must point at a Linux build. To build from
-   source with Go 1.26 or newer, run
+1. Download the controller archive for your operating system and architecture
+   from [GitHub Releases](https://github.com/ybchaabane/detfer/releases) and
+   [check the archive checksum](docs/release.md#install). If the controller is
+   macOS, also download the Linux archive that matches the executor. To build
+   from source with Go 1.26 or newer, run
    `CGO_ENABLED=0 go install github.com/ybchaabane/detfer@latest`, or
-   `CGO_ENABLED=0 go build -o detfer .` in a checkout.
-2. Run `./detfer config init` and edit `~/.config/detfer/config.toml`, replacing
-   the SSH aliases and filesystem roots with your own. The commands below use
-   the example's node and location names. See the
-   [configuration guide](docs/configuration.md) for all options. Then run
-   `./detfer config check`.
+   `CGO_ENABLED=0 go build -o detfer .` in a checkout. A source build on
+   macOS is a controller binary; build or download a Linux binary for
+   `setup --binary`.
+2. Run `./detfer config init`. Edit the path printed by that command,
+   replacing the SSH aliases and filesystem roots with your own. On Linux the
+   default is `~/.config/detfer/config.toml`. On macOS it is
+   `~/Library/Application Support/detfer/config.toml`. `$DETFER_CONFIG`
+   overrides the default. The commands below use the example's node and
+   location names. See the [configuration guide](docs/configuration.md) for
+   options and examples. Then run `./detfer config check`.
 3. Check that the SSH aliases work from your controller and that their verified
    host keys are in `~/.ssh/known_hosts`. The destination needs Linux, rsync,
    and `flock`. A cross-node copy also needs OpenSSH, rsync, GNU `find`,
@@ -36,11 +50,13 @@ you do this kind of transfer often, you might find it useful too.
    required identities. Enable `forward_agent` only on a destination you trust
    with access to that agent.
 
-From the directory containing the extracted or built binary, install the
-runtime on the destination and check the route:
+From the directory containing the controller binary, install a Linux runtime
+on the destination and check the route. On a Linux controller whose
+architecture matches the executor, `--binary ./detfer` is enough. Otherwise
+point `--binary` at the Linux build:
 
 ```bash
-./detfer setup gamma --targets gamma,alpha --binary ./detfer
+./detfer setup gamma --targets gamma,alpha --binary ./detfer-linux
 ./detfer doctor gamma --targets gamma,alpha
 ```
 
@@ -58,14 +74,15 @@ The copy command returns a job ID that you can pass to `status`, `logs`,
 `cancel`, or `retry`. With `--verify`, the worker reads the copied files again
 to compare SHA-256 hashes. Add `--foreground` to wait for the outcome.
 
-For two locations on the same node, run `setup NODE --local-only --binary
-./detfer` and `doctor NODE --local-only`. That route needs only the
+For two locations on the same Linux node, run `setup NODE --local-only --binary
+./detfer-linux` and `doctor NODE --local-only`. That route needs only the
 controller-to-executor SSH connection.
 
 ## Documentation
 
-- [Configuration and SSH setup](docs/configuration.md)
-- [Transfer previews, overwrite rules, and recovery](docs/transfers.md)
+- [Configuration, SSH setup, and examples](docs/configuration.md)
+- [Transfer architecture, previews, overwrite rules, and recovery](docs/transfers.md)
+- [Alternatives](docs/alternatives.md)
 - [Install, upgrade, and rollback](docs/release.md)
 - [Manual SSH smoke tests](docs/manual-testing.md)
 - [Project roadmap](https://github.com/ybchaabane/detfer/issues)

@@ -18,7 +18,7 @@ you do this kind of transfer often, you might find it useful too.
    `CGO_ENABLED=0 go install github.com/ybchaabane/detfer@latest`, or
    `CGO_ENABLED=0 go build -o detfer .` in a checkout.
 2. Copy the [example config](examples/config.toml) to
-   `~/.config/route-xfer/config.toml` and replace the SSH aliases and filesystem
+   `~/.config/detfer/config.toml` and replace the SSH aliases and filesystem
    roots with your own. The commands below use the example's node and location
    names. See the [configuration guide](docs/configuration.md) for all options.
 3. Check that the SSH aliases work from your controller and that their verified

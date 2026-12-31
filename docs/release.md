@@ -23,7 +23,7 @@ grep -F "  $archive" SHA256SUMS | sha256sum -c - &&
 ```
 
 Keep your node and location configuration in
-`~/.config/route-xfer/config.toml`.
+`~/.config/detfer/config.toml`.
 Mark each node that should appear in the combined jobs view with
 `executor = true`. Run `setup EXECUTOR --targets EXECUTOR,SOURCE --binary
 ./detfer` for a cross-node route, or `setup EXECUTOR --local-only --binary
@@ -31,9 +31,11 @@ Mark each node that should appear in the combined jobs view with
 
 ## Upgrade and rollback
 
-If you used the private preview, install the new `detfer` executable and
-reuse your existing configuration. The config directory, `ROUTE_XFER_CONFIG`
-override, and stored jobs still use the original route-xfer names.
+If you used an earlier build, move `~/.config/route-xfer` to
+`~/.config/detfer`. If you overrode the config path, set `DETFER_CONFIG`
+instead of `ROUTE_XFER_CONFIG`. Then install the new `detfer` executable and
+run `setup` again so each executor uses the detfer runtime paths. Jobs stored
+under the old route-xfer state directory are not reused.
 
 Build or download the new controller binary, verify its checksum, and run
 `setup` again for each executor. Setup installs the binary under an immutable

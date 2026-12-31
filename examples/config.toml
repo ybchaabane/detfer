@@ -23,4 +23,4 @@ root = "/mnt/lustre/example"
 
 # HPC environment variables are expanded on the machine that owns the location.
 # root = "$PROJECT/example"
-# root = "${WORK}/route-xfer"
+# root = "${WORK}/detfer"

@@ -34,11 +34,11 @@ destination. It does not modify the source.
    root = "/ABSOLUTE/EXECUTOR/TEST/ROOT"
    ```
 
-3. In the same shell, set `ROUTE_XFER_CONFIG` to that file and build a static
+3. In the same shell, set `DETFER_CONFIG` to that file and build a static
    binary into a new temporary directory:
 
    ```bash
-   export ROUTE_XFER_CONFIG="$HOME/.config/route-xfer/config.toml"
+   export DETFER_CONFIG="$HOME/.config/detfer/config.toml"
    build_dir=$(mktemp -d)
    CGO_ENABLED=0 go build -o "$build_dir/detfer" .
    "$build_dir/detfer" setup executor --targets executor,source --binary "$build_dir/detfer"

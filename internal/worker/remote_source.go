@@ -166,6 +166,30 @@ func ResolveTransfer(ctx context.Context, runner process.Runner, spec protocol.T
 	return source, destination, nil
 }
 
+func recheckSource(ctx context.Context, spec protocol.TransferSpec, source string) error {
+	if spec.Local {
+		resolved, _, err := ResolvePaths(spec)
+		if err != nil {
+			return err
+		}
+		if resolved != source {
+			return fmt.Errorf("source path changed from %s to %s", source, resolved)
+		}
+		return nil
+	}
+	if spec.SourceRoot == "" {
+		return nil
+	}
+	resolved, err := ResolveRemoteSource(ctx, nil, spec)
+	if err != nil {
+		return err
+	}
+	if resolved != source {
+		return fmt.Errorf("source path changed from %s to %s", source, resolved)
+	}
+	return nil
+}
+
 func ResolveRemoteSource(ctx context.Context, runner process.Runner, spec protocol.TransferSpec) (string, error) {
 	if spec.Local || spec.SourceRoot == "" {
 		return "", fmt.Errorf("remote source resolution requires a remote source root")

@@ -6,7 +6,9 @@ When both locations belong to the same executor, rsync runs locally there and
 does not open a second-hop SSH connection. Source and destination paths that
 overlap, including paths that overlap through symlinks, are rejected. A
 cross-node source is resolved on the source host: environment roots expand
-there, and a symlink that leaves the location root is rejected.
+there, and a symlink that leaves the location root is rejected. The worker
+repeats that check immediately before rsync starts and fails the job if the
+resolved path changed.
 
 ## Copy modes
 

@@ -137,6 +137,19 @@ func TestRunDistinguishesAuthenticationFromTransportFailure(t *testing.T) {
 	}
 }
 
+func TestRecheckSourceRejectsAChangedRemotePath(t *testing.T) {
+	bin := t.TempDir()
+	script := filepath.Join(bin, "ssh")
+	if err := os.WriteFile(script, []byte("#!/bin/sh\nprintf '/data/swapped\\n'\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	spec := protocol.TransferSpec{Source: "alpha:/data/original", ManagedConfig: "/home/u/config", SourceRoot: "/data", SourcePath: "original"}
+	if err := recheckSource(context.Background(), spec, "alpha:/data/original"); err == nil {
+		t.Fatal("expected a changed source path to fail the recheck")
+	}
+}
+
 func TestResolvePathsExpandsExecutorEnvironment(t *testing.T) {
 	t.Setenv("PROJECT", "/project/example")
 	source, destination, err := ResolvePaths(protocol.TransferSpec{

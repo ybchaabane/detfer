@@ -69,6 +69,9 @@ func (s Service) Run(ctx context.Context, id string) error {
 	if err := rsync.ValidateFlags(job.Spec.Exclude, job.Spec.BWLimit); err != nil {
 		return s.fail(job, err, "invalid rsync flags")
 	}
+	if err := recheckSource(ctx, job.Spec, source); err != nil {
+		return s.fail(job, err, "source path changed after confinement check")
+	}
 	options := rsync.Options{Contents: job.Spec.Contents, Progress: true, Exclude: job.Spec.Exclude, BWLimit: job.Spec.BWLimit, Compress: job.Spec.Compress, Checksum: job.Spec.Checksum}
 	if session != nil {
 		options.ControlPath = session.Socket

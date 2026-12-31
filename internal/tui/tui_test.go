@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -13,6 +14,11 @@ import (
 	"github.com/ybchaabane/detfer/internal/protocol"
 	"github.com/ybchaabane/detfer/internal/store"
 )
+
+func TestMain(m *testing.M) {
+	_ = os.Setenv("NO_COLOR", "1")
+	os.Exit(m.Run())
+}
 
 type actionBackend struct {
 	jobs      []store.Job
@@ -356,7 +362,7 @@ func TestJobsViewportKeepsSelectionVisibleDuringRefresh(t *testing.T) {
 		}
 	}
 	m.loading = true
-	if view = m.View(); !strings.Contains(view, "executor:03") || !strings.Contains(view, "[refreshing]") {
+	if view = m.View(); !strings.Contains(view, "executor:03") || !strings.Contains(view, "refreshing") {
 		t.Fatalf("refresh hid reachable jobs:\n%s", view)
 	}
 }
@@ -483,5 +489,38 @@ func TestDetailsScrollToFullPathsAtNarrowWidth(t *testing.T) {
 		if len([]rune(line)) >= m.width {
 			t.Fatalf("details overflowed terminal width: %q", line)
 		}
+	}
+}
+
+func TestJobsShowProgressBarAndSummary(t *testing.T) {
+	jobs := []store.Job{{
+		ID:       "gamma:run",
+		State:    store.Running,
+		Progress: &store.Progress{Percent: 40, BytesTransferred: 40, TotalBytes: 100},
+		Route:    model.Route{Source: model.LocationRef{Location: "alpha"}, Destination: model.LocationRef{Location: "gamma"}},
+	}}
+	m := New(fakeBackend{jobs: jobs})
+	updated, _ := m.Update(jobsMsg{jobs: jobs})
+	view := updated.View()
+	if !strings.Contains(view, "[████░░░░░░]") || !strings.Contains(view, "40.0%") || !strings.Contains(view, "1 job · 1 active") {
+		t.Fatalf("jobs view missed progress or summary:\n%s", view)
+	}
+}
+
+func TestColorAppearsWhenEnabledAndHonorsNoColor(t *testing.T) {
+	jobs := []store.Job{{ID: "gamma:run", State: store.Running}}
+	m := New(fakeBackend{jobs: jobs})
+	updated, _ := m.Update(jobsMsg{jobs: jobs})
+	m = updated.(Model)
+	t.Setenv("NO_COLOR", "")
+	t.Setenv("TERM", "xterm-256color")
+	colored := m.View()
+	if !strings.Contains(colored, "\x1b[") {
+		t.Fatalf("enabled color produced a plain view:\n%q", colored)
+	}
+	t.Setenv("NO_COLOR", "1")
+	plain := m.View()
+	if strings.Contains(plain, "\x1b[") {
+		t.Fatalf("NO_COLOR still emitted ANSI:\n%q", plain)
 	}
 }

@@ -50,6 +50,7 @@ type Model struct {
 	confirmJobID  string
 	view          view
 	loading       bool
+	frame         int
 	err           error
 
 	source, destination string
@@ -96,11 +97,16 @@ type previewPageMsg struct {
 	err    error
 }
 type tickMsg struct{}
+type spinnerMsg struct{}
 
-func (m Model) Init() tea.Cmd { return tea.Batch(m.refresh, tick()) }
+func (m Model) Init() tea.Cmd { return tea.Batch(m.refresh, tick(), spinnerTick()) }
 
 func tick() tea.Cmd {
 	return tea.Tick(2*time.Second, func(time.Time) tea.Msg { return tickMsg{} })
+}
+
+func spinnerTick() tea.Cmd {
+	return tea.Tick(120*time.Millisecond, func(time.Time) tea.Msg { return spinnerMsg{} })
 }
 
 func (m Model) refresh() tea.Msg {
@@ -434,6 +440,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, tea.Batch(m.loadLogs(), tick())
 		}
 		return m, tick()
+	case spinnerMsg:
+		m.frame++
+		return m, spinnerTick()
 	}
 	return m, nil
 }
@@ -551,7 +560,7 @@ func (m Model) detailContent() string {
 		"Destination: " + safeTerminalText(job.Spec.Destination),
 	}
 	if job.Progress != nil {
-		lines = append(lines, fmt.Sprintf("Progress:    %.1f%% (%d/%d bytes)", job.Progress.Percent, job.Progress.BytesTransferred, job.Progress.TotalBytes))
+		lines = append(lines, fmt.Sprintf("Progress:    %s %.1f%% (%d/%d bytes)", progressBarPlain(job.Progress.Percent, 16), job.Progress.Percent, job.Progress.BytesTransferred, job.Progress.TotalBytes))
 	}
 	if job.Verification != nil {
 		lines = append(lines, fmt.Sprintf("Verified:    %d files, %d directories, %d symlinks (%s)", job.Verification.Files, job.Verification.Directories, job.Verification.Symlinks, job.Verification.Algorithm))
@@ -806,14 +815,27 @@ func (m Model) View() string {
 		b.WriteString(field("Exclude", safeTerminalText(m.exclude), m.focus == 7))
 		b.WriteString(field("Bandwidth limit", safeTerminalText(m.bwlimit), m.focus == 8))
 		if m.loading {
-			b.WriteString("\nworking...\n")
+			b.WriteString("\n" + spinnerFrame(m.frame) + " working...\n")
 		} else {
 			b.WriteString("\nenter: next/preview  tab: complete location or next  space: toggle  esc: cancel\n")
 		}
 		if m.err != nil {
 			b.WriteString("\nerror: " + safeTerminalText(m.err.Error()) + "\n")
 		}
-		return m.wrapLines(b.String())
+		return colorizeLines(m.wrapLines(b.String()), func(line string) string {
+			switch {
+			case line == "New transfer":
+				return colorTitle(line)
+			case strings.HasPrefix(line, ">"):
+				return colorFocus(line)
+			case strings.HasPrefix(line, "error:"):
+				return colorError(line)
+			case strings.Contains(line, "working...") || strings.HasPrefix(line, "enter:"):
+				return colorMuted(line)
+			default:
+				return line
+			}
+		})
 	}
 	if m.view == previewView {
 		b.WriteString("Transfer preview\n\n")
@@ -828,7 +850,7 @@ func (m Model) View() string {
 			b.WriteString("\n" + fitLine("error: "+safeTerminalText(m.err.Error()), m.width))
 		}
 		if m.loading {
-			b.WriteString("\nworking...")
+			b.WriteString("\n" + spinnerFrame(m.frame) + " working...")
 		} else if reason := m.previewBlockReason(); reason != "" {
 			b.WriteString("\n" + fitLine("Submit unavailable: "+reason, m.width))
 		} else {
@@ -836,7 +858,15 @@ func (m Model) View() string {
 		}
 		b.WriteString("\n\n" + fitLine("↑/↓ PgUp/PgDn: scroll/pages  s: submit  p: preview again", m.width) + "\n")
 		b.WriteString(fitLine("e/Esc: edit  q: jobs", m.width) + "\n")
-		return b.String()
+		return colorizeLines(b.String(), func(line string) string {
+			if line == "Transfer preview" {
+				return colorTitle(line)
+			}
+			if strings.HasPrefix(line, "↑/") || strings.HasPrefix(line, "e/Esc:") || strings.HasPrefix(line, "More changes:") || strings.HasPrefix(line, "Previous changes:") || strings.Contains(line, "working...") {
+				return colorMuted(line)
+			}
+			return colorPreviewLine(line)
+		})
 	}
 	if m.view == logsView {
 		b.WriteString("Job logs\n\n")
@@ -848,31 +878,61 @@ func (m Model) View() string {
 		if m.err != nil {
 			b.WriteString("\nerror: " + safeTerminalText(m.err.Error()) + "\n")
 		}
-		return b.String()
+		return colorizeLines(b.String(), func(line string) string {
+			switch {
+			case line == "Job logs":
+				return colorTitle(line)
+			case strings.HasPrefix(line, "error:"):
+				return colorError(line)
+			case strings.HasPrefix(line, "↑/") || line == "(no logs)":
+				return colorMuted(line)
+			default:
+				return line
+			}
+		})
 	}
 	if m.view == confirmView {
 		if m.confirmAction == "submit" {
-			return m.wrapLines(fmt.Sprintf("Submit this transfer? (y/N)\n\nSource:      %s\nDestination: %s\nOverwrite:   %t\nContents:    %t\nVerify:      %t\nCompress:    %t\nChecksum:    %t\nExclude:     %s\nBWLimit:     %s\n", safeTerminalText(m.preview.Source), safeTerminalText(m.preview.Destination), m.options.Overwrite, m.options.Contents, m.options.Verify, m.options.Compress, m.options.Checksum, safeTerminalText(strings.Join(m.options.Exclude, ", ")), safeTerminalText(m.options.BWLimit)))
+			plain := m.wrapLines(fmt.Sprintf("Submit this transfer? (y/N)\n\nSource:      %s\nDestination: %s\nOverwrite:   %t\nContents:    %t\nVerify:      %t\nCompress:    %t\nChecksum:    %t\nExclude:     %s\nBWLimit:     %s\n", safeTerminalText(m.preview.Source), safeTerminalText(m.preview.Destination), m.options.Overwrite, m.options.Contents, m.options.Verify, m.options.Compress, m.options.Checksum, safeTerminalText(strings.Join(m.options.Exclude, ", ")), safeTerminalText(m.options.BWLimit)))
+			return colorizeLines(plain, func(line string) string {
+				if strings.HasPrefix(line, "Submit this transfer?") {
+					return paint(warningStyle, line)
+				}
+				return line
+			})
 		}
-		return fmt.Sprintf("%s %s? (y/N)\n", strings.ToUpper(m.confirmAction), m.confirmJobID)
+		return paint(warningStyle, fmt.Sprintf("%s %s? (y/N)\n", strings.ToUpper(m.confirmAction), m.confirmJobID))
 	}
 	if m.view == detailView && len(m.jobs) > 0 {
+		job := m.jobs[m.selected]
 		b.WriteString("Job details\n\n")
 		b.WriteString(m.visible(m.detailContent()))
 		b.WriteString("\n\n↑/↓ PgUp/PgDn: scroll  esc/q: back\n")
-		return b.String()
+		return colorizeLines(b.String(), func(line string) string {
+			if line == "Job details" {
+				return colorTitle(line)
+			}
+			if strings.HasPrefix(line, "↑/") {
+				return colorMuted(line)
+			}
+			return colorDetailLine(line, job)
+		})
 	}
-	b.WriteString("detfer jobs [filter: " + m.filter + "]")
+	header := "detfer jobs [filter: " + m.filter + "]"
 	if len(m.jobs) > m.jobsVisibleLines() {
 		start := min(m.listOffset, len(m.jobs)-m.jobsVisibleLines())
-		b.WriteString(fmt.Sprintf(" [%d-%d/%d]", start+1, start+m.jobsVisibleLines(), len(m.jobs)))
+		header += fmt.Sprintf(" [%d-%d/%d]", start+1, start+m.jobsVisibleLines(), len(m.jobs))
 	}
 	if m.loading {
-		b.WriteString(" [refreshing]")
+		header += " [" + spinnerFrame(m.frame) + " refreshing]"
 	}
+	if len(m.allJobs) > 0 {
+		header += "  " + jobSummary(m.allJobs)
+	}
+	b.WriteString(colorTitle(fitLine(header, m.width)))
 	b.WriteString("\n\n")
 	if m.loading && len(m.jobs) == 0 {
-		b.WriteString("loading...\n")
+		b.WriteString(spinnerFrame(m.frame) + " loading...\n")
 	} else if len(m.jobs) == 0 {
 		b.WriteString("No jobs.\n")
 	} else {
@@ -886,18 +946,18 @@ func (m Model) View() string {
 			}
 			progress := ""
 			if job.Progress != nil {
-				progress = fmt.Sprintf(" %.1f%%", job.Progress.Percent)
+				progress = " " + progressBarPlain(job.Progress.Percent, 10) + fmt.Sprintf(" %5.1f%%", job.Progress.Percent)
 			}
 			line := fmt.Sprintf("%s %-28s %-14s%s %s → %s", cursor, safeTerminalText(job.ID), job.State, progress, safeTerminalText(job.Route.Source.Location), safeTerminalText(job.Route.Destination.Location))
-			b.WriteString(fitLine(line, m.width))
+			b.WriteString(colorJobLine(fitLine(line, m.width), job, i == m.selected))
 			b.WriteByte('\n')
 		}
 	}
 	if m.err != nil {
-		b.WriteString("\n" + fitLine("error: "+safeTerminalText(m.err.Error()), m.width) + "\n")
+		b.WriteString("\n" + colorError(fitLine("error: "+safeTerminalText(m.err.Error()), m.width)) + "\n")
 	}
-	b.WriteString("\n" + fitLine("↑/↓ PgUp/PgDn: select  enter/d: details  l: logs  n: new  f: filter", m.width) + "\n")
-	b.WriteString(fitLine("c: cancel  R: retry  r: refresh  q: quit", m.width) + "\n")
+	b.WriteString("\n" + colorMuted(fitLine("↑/↓ PgUp/PgDn: select  enter/d: details  l: logs  n: new  f: filter", m.width)) + "\n")
+	b.WriteString(colorMuted(fitLine("c: cancel  R: retry  r: refresh  q: quit", m.width)) + "\n")
 	return b.String()
 }
 

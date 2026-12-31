@@ -67,7 +67,10 @@ func (s Service) Run(ctx context.Context, id string) error {
 		return errors.Join(closeErr, updateErr)
 	}
 	defer func() { _ = closeSession() }()
-	options := rsync.Options{Contents: job.Spec.Contents, Progress: true}
+	if err := rsync.ValidateFlags(job.Spec.Exclude, job.Spec.BWLimit); err != nil {
+		return s.fail(job, err, "invalid rsync flags")
+	}
+	options := rsync.Options{Contents: job.Spec.Contents, Progress: true, Exclude: job.Spec.Exclude, BWLimit: job.Spec.BWLimit, Compress: job.Spec.Compress, Checksum: job.Spec.Checksum}
 	if session != nil {
 		options.ControlPath = session.Socket
 	}

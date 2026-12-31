@@ -22,6 +22,7 @@ import (
 	"github.com/ybchaabane/detfer/internal/bootstrap/sshconfig"
 	"github.com/ybchaabane/detfer/internal/config"
 	"github.com/ybchaabane/detfer/internal/endpoint"
+	"github.com/ybchaabane/detfer/internal/engine/rsync"
 	"github.com/ybchaabane/detfer/internal/jobview"
 	"github.com/ybchaabane/detfer/internal/model"
 	"github.com/ybchaabane/detfer/internal/pathenv"
@@ -398,12 +399,20 @@ func runCopy(args []string) {
 	overwrite := fs.Bool("overwrite", false, "allow an existing destination")
 	contents := fs.Bool("contents", false, "copy directory contents instead of the directory itself")
 	verifyCopy := fs.Bool("verify", false, "compare SHA-256 manifests after copying")
-	_ = fs.Parse(flagsFirst(args))
+	var exclude stringList
+	fs.Var(&exclude, "exclude", "exclude paths matching this rsync pattern; repeatable")
+	bwlimit := fs.String("bwlimit", "", "limit transfer bandwidth, for example 10m")
+	compress := fs.Bool("compress", false, "compress file data during the transfer")
+	checksum := fs.Bool("checksum", false, "skip files that already match by checksum")
+	_ = fs.Parse(flagsFirst(args, "--exclude", "--bwlimit"))
 	if fs.NArg() != 2 {
 		fatal(errors.New("cp requires SRC and DST"))
 	}
+	if err := rsync.ValidateFlags(exclude, *bwlimit); err != nil {
+		fatal(err)
+	}
 	c := loadConfig()
-	options := protocol.TransferSpec{DryRun: *dryRun, Overwrite: *overwrite, Contents: *contents, Verify: *verifyCopy}
+	options := protocol.TransferSpec{DryRun: *dryRun, Overwrite: *overwrite, Contents: *contents, Verify: *verifyCopy, Exclude: exclude, BWLimit: *bwlimit, Compress: *compress, Checksum: *checksum}
 	if *allChanges && !*dryRun {
 		fatal(errors.New("--all requires --dry-run"))
 	}
@@ -569,6 +578,9 @@ func buildTransfer(ctx context.Context, c config.Config, source, destination str
 	}
 	if options.Verify && !options.DryRun {
 		required = append(required, "transfer.verify.sha256")
+	}
+	if len(options.Exclude) > 0 || options.BWLimit != "" || options.Compress || options.Checksum {
+		required = append(required, "transfer.rsync.flags")
 	}
 	if len(required) > 0 {
 		if err := requireCapabilities(ctx, client, executor, required); err != nil {
@@ -1030,6 +1042,14 @@ func remoteHome(ctx context.Context, node model.Node) (string, error) {
 
 func rootedPath(root, relative string) (string, error) {
 	return pathenv.Join(root, relative)
+}
+
+type stringList []string
+
+func (s *stringList) String() string { return strings.Join(*s, ",") }
+func (s *stringList) Set(value string) error {
+	*s = append(*s, value)
+	return nil
 }
 
 func flagsFirst(args []string, valueFlags ...string) []string {

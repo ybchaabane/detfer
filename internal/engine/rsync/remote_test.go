@@ -31,6 +31,22 @@ func TestRemotePullOptions(t *testing.T) {
 	}
 }
 
+func TestAllowlistedFlagsArePassedAsArguments(t *testing.T) {
+	c := LocalCopyWithOptions("/data/source", "/data/destination", Options{Exclude: []string{"*.tmp", "cache/"}, BWLimit: "10m", Compress: true, Checksum: true})
+	joined := strings.Join(c.Args, " ")
+	for _, want := range []string{"--exclude=*.tmp", "--exclude=cache/", "--bwlimit=10m", "--compress", "--checksum"} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("args = %#v missing %s", c.Args, want)
+		}
+	}
+	if err := ValidateFlags([]string{""}, ""); err == nil {
+		t.Fatal("expected empty exclude to fail")
+	}
+	if err := ValidateFlags(nil, "fast"); err == nil {
+		t.Fatal("expected invalid bwlimit to fail")
+	}
+}
+
 func TestLocalCopyDoesNotUseSSH(t *testing.T) {
 	c := LocalCopyWithOptions("/data/source", "/data/destination", Options{DryRun: true, Contents: true})
 	want := []string{"--archive", "--partial", "--protect-args", "--dry-run", "--out-format=%i %n", "--", "/data/source/", "/data/destination"}

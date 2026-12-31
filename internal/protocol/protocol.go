@@ -10,7 +10,7 @@ import (
 
 const (
 	Major           = 1
-	Minor           = 1
+	Minor           = 2
 	PreviewPageSize = 200
 	maxLine         = 1 << 20
 )
@@ -38,19 +38,23 @@ type Handshake struct {
 }
 
 type TransferSpec struct {
-	Engine          string `json:"engine"`
-	Source          string `json:"source"`
-	Destination     string `json:"destination"`
-	ManagedConfig   string `json:"managed_config"`
-	DryRun          bool   `json:"dry_run,omitempty"`
-	Overwrite       bool   `json:"overwrite,omitempty"`
-	Contents        bool   `json:"contents,omitempty"`
-	Verify          bool   `json:"verify,omitempty"`
-	Local           bool   `json:"local,omitempty"`
-	SourceRoot      string `json:"source_root,omitempty"`
-	SourcePath      string `json:"source_path,omitempty"`
-	DestinationRoot string `json:"destination_root,omitempty"`
-	DestinationPath string `json:"destination_path,omitempty"`
+	Engine          string   `json:"engine"`
+	Source          string   `json:"source"`
+	Destination     string   `json:"destination"`
+	ManagedConfig   string   `json:"managed_config"`
+	DryRun          bool     `json:"dry_run,omitempty"`
+	Overwrite       bool     `json:"overwrite,omitempty"`
+	Contents        bool     `json:"contents,omitempty"`
+	Verify          bool     `json:"verify,omitempty"`
+	Local           bool     `json:"local,omitempty"`
+	SourceRoot      string   `json:"source_root,omitempty"`
+	SourcePath      string   `json:"source_path,omitempty"`
+	DestinationRoot string   `json:"destination_root,omitempty"`
+	DestinationPath string   `json:"destination_path,omitempty"`
+	Exclude         []string `json:"exclude,omitempty"`
+	BWLimit         string   `json:"bwlimit,omitempty"`
+	Compress        bool     `json:"compress,omitempty"`
+	Checksum        bool     `json:"checksum,omitempty"`
 }
 
 type TransferPreview struct {

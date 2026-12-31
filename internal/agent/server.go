@@ -56,7 +56,7 @@ func (s Server) handle(request protocol.Request) protocol.Response {
 	}
 	switch request.Method {
 	case "protocol.handshake":
-		return result(response, protocol.Handshake{Version: s.Version, ProtocolMajor: protocol.Major, ProtocolMinor: protocol.Minor, Capabilities: []string{"protocol.handshake", "endpoint.probe", "transfer.preview", "transfer.preview.page", "transfer.local", "transfer.verify.sha256", "job.submit", "job.list", "job.get", "job.cancel", "job.retry", "job.gc", "job.prune", "log.read"}})
+		return result(response, protocol.Handshake{Version: s.Version, ProtocolMajor: protocol.Major, ProtocolMinor: protocol.Minor, Capabilities: []string{"protocol.handshake", "endpoint.probe", "transfer.preview", "transfer.preview.page", "transfer.local", "transfer.verify.sha256", "transfer.rsync.flags", "job.submit", "job.list", "job.get", "job.cancel", "job.retry", "job.gc", "job.prune", "log.read"}})
 	case "endpoint.probe":
 		return result(response, map[string]any{"ready": true})
 	case "transfer.preview":
@@ -226,9 +226,10 @@ func (s Server) preview(response protocol.Response, raw any) protocol.Response {
 	if err != nil {
 		return errorResponse(response, fmt.Sprintf("check destination: %v", err))
 	}
-	command := rsync.RemotePullWithOptions(request.Spec.ManagedConfig, source, destination, rsync.Options{DryRun: true, Contents: request.Spec.Contents})
+	options := rsync.Options{DryRun: true, Contents: request.Spec.Contents, Exclude: request.Spec.Exclude, BWLimit: request.Spec.BWLimit, Compress: request.Spec.Compress, Checksum: request.Spec.Checksum}
+	command := rsync.RemotePullWithOptions(request.Spec.ManagedConfig, source, destination, options)
 	if request.Spec.Local {
-		command = rsync.LocalCopyWithOptions(source, destination, rsync.Options{DryRun: true, Contents: request.Spec.Contents})
+		command = rsync.LocalCopyWithOptions(source, destination, options)
 	}
 	info, statErr := os.Stat(destination)
 	if statErr != nil && !os.IsNotExist(statErr) {
@@ -280,6 +281,9 @@ func (s Server) previewPage(response protocol.Response, raw any) protocol.Respon
 func validateSpec(spec protocol.TransferSpec) error {
 	if spec.Engine != "rsync" || spec.Source == "" || spec.Destination == "" {
 		return fmt.Errorf("transfer requires rsync source and destination")
+	}
+	if err := rsync.ValidateFlags(spec.Exclude, spec.BWLimit); err != nil {
+		return err
 	}
 	if spec.Local {
 		return nil

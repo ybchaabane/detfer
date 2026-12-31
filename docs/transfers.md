@@ -35,6 +35,11 @@ Without `--overwrite`, a new submission fails before a worker is launched if
 the destination exists. A failed, interrupted, cancelled, or
 authentication-required job can still be retried so its partial transfer can
 resume.
+
+`cp` also accepts a small set of rsync options: `--exclude PATTERN` (repeatable),
+`--bwlimit RATE`, `--compress`, and `--checksum`. Other rsync flags are not
+passed through. These options require a runtime that advertises
+`transfer.rsync.flags`; rerun `setup` after upgrading.
 `AUTH_REQUIRED` is reserved for an explicit SSH authentication diagnostic;
 connection loss and other rsync failures are reported as `FAILED` and remain
 retryable.

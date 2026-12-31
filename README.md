@@ -88,9 +88,11 @@ controller-to-executor SSH connection.
 - [Project roadmap](https://github.com/ybchaabane/detfer/issues)
 
 The supported routes are same-node copies and direct pulls. The destination
-must be able to reach the source over SSH for a direct pull. Go tests include
-a synthetic detached transfer that runs without SSH hosts. Disposable SSH
-integration tests run with `go test -tags=integration`.
+must be able to reach the source over SSH for a direct pull. If an
+intermediate executor can reach both sides, two ordinary jobs can stage the
+copy; see [routes and reachability](docs/transfers.md#routes-and-reachability).
+Go tests include a synthetic detached transfer that runs without SSH hosts.
+Disposable SSH integration tests run with `go test -tags=integration`.
 
 ## License
 

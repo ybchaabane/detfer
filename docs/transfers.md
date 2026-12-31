@@ -58,6 +58,32 @@ there, and a symlink that leaves the location root is rejected. The worker
 repeats that check immediately before rsync starts and fails the job if the
 resolved path changed.
 
+## Routes and reachability
+
+The supported routes are same-node copies and direct pulls. A direct pull
+requires the destination to open SSH to the source. `setup` and `doctor`
+check that hop with the executor's managed SSH config.
+
+If the destination cannot reach the source, an intermediate Linux executor
+that can reach both sides can stage the copy as two ordinary jobs. The
+intermediate host stores a full copy of the data:
+
+```bash
+detfer setup stage --targets stage,alpha --binary ./detfer-linux
+detfer setup gamma --targets gamma,stage --binary ./detfer-linux
+detfer cp --verify alpha-work:run42 stage-scratch:run42
+detfer cp --verify stage-scratch:run42 gamma-project:run42
+```
+
+Wait for the first job to complete before submitting the second. Remove the
+intermediate copy after the destination job finishes if that scratch space
+should not be kept. Each job keeps its own record, preview, retry, and
+optional SHA-256 verification. File data still stays off the controller.
+
+A jump host that only forwards TCP is a different case: the destination
+still pulls from the source, and the jump does not store the files. Staging
+is the current workaround when no such hop is available.
+
 ## Copy modes
 
 The default copies the source path itself:

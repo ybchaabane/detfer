@@ -83,13 +83,14 @@ controller-to-executor SSH connection.
 - [Configuration, SSH setup, and examples](docs/configuration.md)
 - [Transfer architecture, previews, overwrite rules, and recovery](docs/transfers.md)
 - [Alternatives](docs/alternatives.md)
-- [Install, upgrade, and rollback](docs/release.md)
+- [Install, upgrade, rollback, packages, and verification](docs/release.md)
 - [Manual SSH smoke tests](docs/manual-testing.md)
 - [Project roadmap](https://github.com/ybchaabane/detfer/issues)
 
 The supported routes are same-node copies and direct pulls. The destination
 must be able to reach the source over SSH for a direct pull. Go tests include
-a synthetic detached transfer that runs without SSH hosts.
+a synthetic detached transfer that runs without SSH hosts. Disposable SSH
+integration tests run with `go test -tags=integration`.
 
 ## License
 

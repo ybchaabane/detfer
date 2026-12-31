@@ -2,9 +2,10 @@
 
 Version tags publish static Linux and macOS amd64 and arm64 binaries to
 [GitHub Releases](https://github.com/ybchaabane/detfer/releases) with a
-`SHA256SUMS` file. CI runs the Go tests, race checks, vet, formatting check, and
-those builds. The macOS archives are controller binaries. Executors remain
-Linux, and `setup --binary` must upload a Linux build.
+`SHA256SUMS` file. CI runs the Go tests, race checks, vet, formatting check,
+disposable SSH integration tests, and those builds. The macOS archives are
+controller binaries. Executors remain Linux, and `setup --binary` must upload
+a Linux build.
 
 Before tagging, run the [remote checklist](manual-testing.md) with disposable
 paths. Confirm completed jobs, matching independent hashes, and exact
@@ -27,6 +28,19 @@ On macOS, verify with `shasum -a 256 -c` instead of `sha256sum -c`. A macOS
 controller also needs a Linux archive that matches the executor architecture;
 `setup --binary` uploads that Linux build.
 
+Release archives from a tagged CI build also have GitHub artifact
+attestations. After downloading an archive, verify its provenance with the
+GitHub CLI:
+
+```bash
+gh attestation verify detfer-v0.3.1-linux-amd64.tar.gz \
+  --repo ybchaabane/detfer \
+  --signer-workflow ybchaabane/detfer/.github/workflows/ci.yml
+```
+
+Verify `SHA256SUMS` the same way, then check the archive against that file.
+Attestations are produced only for tagged releases.
+
 Run `detfer config` to print the config path. The default is
 `~/.config/detfer/config.toml`, or `$XDG_CONFIG_HOME/detfer/config.toml`
 when that variable is set. `$DETFER_CONFIG` overrides the default. Mark
@@ -35,6 +49,34 @@ jobs view with `executor = true`. Run `setup EXECUTOR --targets
 EXECUTOR,SOURCE --binary ./detfer-linux` for a cross-node route, or
 `setup EXECUTOR --local-only --binary ./detfer-linux` for a same-node-only
 executor. Then run the matching `doctor`.
+
+## Packages
+
+Homebrew and AUR recipes live in this repository. They are not published to a
+tap or to the AUR yet.
+
+- [`packaging/homebrew/detfer.rb`](../packaging/homebrew/detfer.rb) installs
+  the matching release archive and generates shell completions when the
+  packaged binary provides `detfer completion`.
+- [`packaging/aur/detfer-bin`](../packaging/aur/detfer-bin) is an AUR
+  `-bin` recipe for the Linux release archives.
+
+After a new release, run `scripts/update-packages.sh VERSION` to refresh the
+recipe versions and checksums. Other channels such as Nix or distribution
+packages would need their own maintainers; the release archives remain the
+supported install path.
+
+## Completions
+
+```bash
+detfer completion bash > ~/.local/share/bash-completion/completions/detfer
+detfer completion zsh > ~/.zfunc/_detfer
+detfer completion fish > ~/.config/fish/completions/detfer.fish
+```
+
+The generated scripts complete commands, flags, and configured node and
+location names from the local config file. They do not query executors for
+job IDs.
 
 ## Upgrade and rollback
 

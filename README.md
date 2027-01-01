@@ -31,11 +31,9 @@ you do this kind of transfer often, you might find it useful too.
 1. Download the controller archive for your operating system and architecture
    from [GitHub Releases](https://github.com/ybchaabane/detfer/releases) and
    [check the archive checksum](docs/release.md#install). The current release
-   is `v0.3.1`. Features documented on this branch after that tag, including
-   `proxy_jump`, source-side push, and `detfer completion`, need a checkout
-   build until the next release. If the controller is macOS, also download
-   the Linux archive that matches the executor. To build from source with Go
-   1.26 or newer, run `CGO_ENABLED=0 go build -o detfer .` in a checkout.
+   is `v0.4.0`. If the controller is macOS, also download the Linux archive
+   that matches the executor. To build from source with Go 1.26 or newer,
+   run `CGO_ENABLED=0 go build -o detfer .` in a checkout.
    `go install github.com/ybchaabane/detfer@latest` installs the latest
    release tag. A source build on macOS is a controller binary; build or
    download a Linux binary for `setup --binary`.

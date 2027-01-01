@@ -28,6 +28,18 @@ cp "$ROOT/home/.ssh/id_ed25519.pub" "$ROOT/gamma-home/.ssh/authorized_keys"
 chmod 700 "$ROOT/home/.ssh" "$ROOT/alpha-home" "$ROOT/alpha-home/.ssh" "$ROOT/gamma-home" "$ROOT/gamma-home/.ssh"
 chmod 600 "$ROOT/home/.ssh/id_ed25519" "$ROOT/alpha-home/.ssh/authorized_keys" "$ROOT/gamma-home/.ssh/authorized_keys"
 
+sftp_server=
+for candidate in /usr/lib/openssh/sftp-server /usr/libexec/openssh/sftp-server /usr/libexec/sftp-server; do
+  if [[ -x $candidate ]]; then
+    sftp_server=$candidate
+    break
+  fi
+done
+if [[ -z $sftp_server ]]; then
+  echo "sftp-server is unavailable" >&2
+  exit 1
+fi
+
 write_sshd() {
   local name=$1 port=$2 home=$3 hostkey=$4
   cat > "$ROOT/${name}-sshd.conf" <<EOF
@@ -42,7 +54,7 @@ UsePAM no
 StrictModes no
 PubkeyAuthentication yes
 PrintMotd no
-Subsystem sftp /usr/libexec/sftp-server
+Subsystem sftp $sftp_server
 SetEnv HOME=$home
 EOF
 }

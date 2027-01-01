@@ -46,7 +46,32 @@ type recordingRunner struct {
 func (r *recordingRunner) Run(_ context.Context, command process.Command) (process.Result, error) {
 	r.command = command
 	r.commands = append(r.commands, command)
+	if command.Program == "ssh" {
+		for _, arg := range command.Args {
+			if arg == "sh" {
+				return process.Result{Stdout: []byte("/data\n")}, nil
+			}
+		}
+	}
 	return r.result, nil
+}
+
+func testManagedConfig(t *testing.T) string {
+	t.Helper()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	path := filepath.Join(home, ".config/detfer/ssh/config")
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func pullSpec(managed, destination string) protocol.TransferSpec {
+	return protocol.TransferSpec{
+		Engine: "rsync", Source: "alpha:/data", Destination: destination, ManagedConfig: managed,
+		SourceRoot: "/data", SourcePath: "file", DestinationRoot: filepath.Dir(destination), DestinationPath: filepath.Base(destination),
+	}
 }
 
 func (r *recordingRunner) dryRunCommand() process.Command {
@@ -97,8 +122,9 @@ func TestLogReadTailReturnsTheEndAndTruncationFlag(t *testing.T) {
 func TestSubmitCreatesPersistedJob(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("DETFER_TEST_STORE", root)
-	server := Server{Store: store.New(root), Executor: "gamma"}
-	response := server.handle(protocol.Request{ProtocolMajor: 1, Method: "job.submit", Params: protocol.JobSubmit{Executor: "gamma", Spec: protocol.TransferSpec{Engine: "rsync", Source: "alpha:/data/a b", Destination: "/project/a b", ManagedConfig: "/home/u/.config/detfer/ssh/config"}}})
+	managed := testManagedConfig(t)
+	server := Server{Store: store.New(root), Executor: "gamma", Runner: &recordingRunner{}}
+	response := server.handle(protocol.Request{ProtocolMajor: 1, Method: "job.submit", Params: protocol.JobSubmit{Executor: "gamma", Spec: protocol.TransferSpec{Engine: "rsync", Source: "alpha:/data/a b", Destination: "/project/a b", ManagedConfig: managed, SourceRoot: "/data", SourcePath: "a b", DestinationRoot: "/project", DestinationPath: "a b"}}})
 	if response.Error != "" {
 		t.Fatal(response.Error)
 	}
@@ -112,7 +138,7 @@ func TestSubmitCreatesPersistedJob(t *testing.T) {
 }
 
 func TestSubmitRejectsUnsafeManagedConfig(t *testing.T) {
-	response := (Server{}).handle(protocol.Request{ProtocolMajor: 1, Method: "job.submit", Params: protocol.JobSubmit{Spec: protocol.TransferSpec{Engine: "rsync", Source: "a", Destination: "b", ManagedConfig: "/tmp/x;touch /tmp/pwned"}}})
+	response := (Server{}).handle(protocol.Request{ProtocolMajor: 1, Method: "job.submit", Params: protocol.JobSubmit{Spec: protocol.TransferSpec{Engine: "rsync", Source: "a", Destination: "b", ManagedConfig: "/tmp/x;touch /tmp/pwned", SourceRoot: "/data", SourcePath: "a", DestinationRoot: "/project", DestinationPath: "b"}}})
 	if response.Error == "" {
 		t.Fatal("expected unsafe config rejection")
 	}
@@ -120,13 +146,11 @@ func TestSubmitRejectsUnsafeManagedConfig(t *testing.T) {
 
 func TestSubmitRejectsExistingDestinationUnlessOverwritten(t *testing.T) {
 	destination := t.TempDir()
-	server := Server{Store: store.New(t.TempDir()), Executor: "gamma"}
+	managed := testManagedConfig(t)
+	server := Server{Store: store.New(t.TempDir()), Executor: "gamma", Runner: &recordingRunner{}}
 	response := server.handle(protocol.Request{ProtocolMajor: 1, Method: "job.submit", Params: protocol.JobSubmit{
 		Executor: "gamma",
-		Spec: protocol.TransferSpec{
-			Engine: "rsync", Source: "alpha:/data", Destination: destination,
-			ManagedConfig: "/home/u/config",
-		},
+		Spec:     pullSpec(managed, destination),
 	}})
 	if response.Error == "" || !strings.Contains(response.Error, "destination already exists") {
 		t.Fatalf("unexpected response: %q", response.Error)
@@ -135,15 +159,15 @@ func TestSubmitRejectsExistingDestinationUnlessOverwritten(t *testing.T) {
 
 func TestSubmitAllowsExistingDestinationWithOverwrite(t *testing.T) {
 	destination := t.TempDir()
+	managed := testManagedConfig(t)
 	root := t.TempDir()
 	t.Setenv("DETFER_TEST_STORE", root)
-	server := Server{Store: store.New(root), Executor: "gamma"}
+	server := Server{Store: store.New(root), Executor: "gamma", Runner: &recordingRunner{}}
+	spec := pullSpec(managed, destination)
+	spec.Overwrite = true
 	response := server.handle(protocol.Request{ProtocolMajor: 1, Method: "job.submit", Params: protocol.JobSubmit{
 		Executor: "gamma",
-		Spec: protocol.TransferSpec{
-			Engine: "rsync", Source: "alpha:/data", Destination: destination,
-			ManagedConfig: "/home/u/config", Overwrite: true,
-		},
+		Spec:     spec,
 	}})
 	if response.Error != "" {
 		t.Fatal(response.Error)
@@ -290,12 +314,13 @@ func TestPruneRequiresExplicitApply(t *testing.T) {
 
 func TestPreviewRunsDryRunOnExecutor(t *testing.T) {
 	destination := t.TempDir() + "/new"
+	managed := testManagedConfig(t)
 	runner := &recordingRunner{result: process.Result{Stdout: []byte(">f+++++++++ data\n")}}
 	server := Server{Runner: runner, PreviewRoot: t.TempDir()}
-	response := server.handle(protocol.Request{ProtocolMajor: 1, Method: "transfer.preview", Params: protocol.TransferPreviewRequest{Spec: protocol.TransferSpec{
-		Engine: "rsync", Source: "alpha:/data", Destination: destination, ManagedConfig: "/home/u/config",
-		Contents: true,
-	}}})
+	spec := pullSpec(managed, destination)
+	spec.Contents = true
+	spec.Source = "alpha:/data"
+	response := server.handle(protocol.Request{ProtocolMajor: 1, Method: "transfer.preview", Params: protocol.TransferPreviewRequest{Spec: spec}})
 	if response.Error != "" {
 		t.Fatal(response.Error)
 	}
@@ -316,7 +341,7 @@ func TestPreviewRunsDryRunOnExecutor(t *testing.T) {
 	}
 	command := runner.dryRunCommand()
 	joined := strings.Join(command.Args, " ")
-	if !strings.Contains(joined, "--dry-run") || !strings.Contains(joined, "alpha:/data/") {
+	if !strings.Contains(joined, "--dry-run") || !strings.Contains(joined, "alpha:/data") {
 		t.Fatalf("preview command = %#v", command)
 	}
 }
@@ -324,9 +349,10 @@ func TestPreviewRunsDryRunOnExecutor(t *testing.T) {
 func TestPreviewReportsExistingDestinationConflict(t *testing.T) {
 	destination := t.TempDir()
 	for _, overwrite := range []bool{false, true} {
-		response := (Server{Runner: &recordingRunner{}, PreviewRoot: t.TempDir()}).handle(protocol.Request{ProtocolMajor: 1, Method: "transfer.preview", Params: protocol.TransferPreviewRequest{Spec: protocol.TransferSpec{
-			Engine: "rsync", Source: "alpha:/data", Destination: destination, ManagedConfig: "/home/u/config", Overwrite: overwrite,
-		}}})
+		managed := testManagedConfig(t)
+		spec := pullSpec(managed, destination)
+		spec.Overwrite = overwrite
+		response := (Server{Runner: &recordingRunner{}, PreviewRoot: t.TempDir()}).handle(protocol.Request{ProtocolMajor: 1, Method: "transfer.preview", Params: protocol.TransferPreviewRequest{Spec: spec}})
 		if response.Error != "" {
 			t.Fatal(response.Error)
 		}
@@ -350,6 +376,7 @@ func TestLocalPreviewUsesExecutorFilesystem(t *testing.T) {
 	runner := &recordingRunner{}
 	response := (Server{Runner: runner, PreviewRoot: t.TempDir()}).handle(protocol.Request{ProtocolMajor: 1, Method: "transfer.preview", Params: protocol.TransferPreviewRequest{Spec: protocol.TransferSpec{
 		Engine: "rsync", Local: true, Source: source, Destination: destination,
+		SourceRoot: root, SourcePath: "source", DestinationRoot: root, DestinationPath: "destination",
 	}}})
 	if response.Error != "" {
 		t.Fatal(response.Error)
@@ -362,14 +389,45 @@ func TestLocalPreviewUsesExecutorFilesystem(t *testing.T) {
 }
 
 func TestLocalSubmitRejectsOverlappingPaths(t *testing.T) {
-	source := t.TempDir()
+	root := t.TempDir()
+	source := filepath.Join(root, "source")
+	if err := os.Mkdir(source, 0700); err != nil {
+		t.Fatal(err)
+	}
 	response := (Server{}).handle(protocol.Request{ProtocolMajor: 1, Method: "job.submit", Params: protocol.JobSubmit{Spec: protocol.TransferSpec{
 		Engine: "rsync", Local: true, Source: source, Destination: filepath.Join(source, "inside"),
+		SourceRoot: root, SourcePath: "source", DestinationRoot: source, DestinationPath: "inside",
 	}}})
 	if !strings.Contains(response.Error, "overlap") {
 		t.Fatalf("overlap accepted: %+v", response)
 	}
 }
+func TestSubmitRejectsMissingPathMetadata(t *testing.T) {
+	response := (Server{}).handle(protocol.Request{ProtocolMajor: 1, Method: "job.submit", Params: protocol.JobSubmit{Spec: protocol.TransferSpec{
+		Engine: "rsync", Source: "alpha:/data", Destination: "/project/copy", ManagedConfig: testManagedConfig(t),
+	}}})
+	if response.Error == "" || !strings.Contains(response.Error, "path metadata") {
+		t.Fatalf("missing roots accepted: %+v", response)
+	}
+}
+
+func TestSubmitRejectsUnmanagedConfigPath(t *testing.T) {
+	response := (Server{}).handle(protocol.Request{ProtocolMajor: 1, Method: "job.submit", Params: protocol.JobSubmit{Spec: protocol.TransferSpec{
+		Engine: "rsync", Source: "alpha:/data", Destination: "/project/copy", ManagedConfig: "/tmp/other-config",
+		SourceRoot: "/data", SourcePath: "file", DestinationRoot: "/project", DestinationPath: "copy",
+	}}})
+	if response.Error == "" || !strings.Contains(response.Error, "tool-owned") {
+		t.Fatalf("unmanaged config accepted: %+v", response)
+	}
+}
+
+func TestHandleRejectsNewerProtocolMinor(t *testing.T) {
+	response := (Server{}).handle(protocol.Request{ProtocolMajor: 1, ProtocolMinor: protocol.Minor + 1, Method: "protocol.handshake"})
+	if response.Error == "" || !strings.Contains(response.Error, "protocol minor mismatch") {
+		t.Fatalf("newer minor accepted: %+v", response)
+	}
+}
+
 func TestServeRejectsUnsupportedMethod(t *testing.T) {
 	request := protocol.Request{ProtocolMajor: 1, Method: "exec"}
 	var out bytes.Buffer

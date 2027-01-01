@@ -173,6 +173,10 @@ func ResolveTransfer(ctx context.Context, runner process.Runner, spec protocol.T
 }
 
 func recheckSource(ctx context.Context, spec protocol.TransferSpec, source string) error {
+	return recheckTransfer(ctx, spec, source, "")
+}
+
+func recheckTransfer(ctx context.Context, spec protocol.TransferSpec, source, destination string) error {
 	if spec.Local || spec.Push {
 		resolved, _, err := ResolvePaths(spec)
 		if err != nil {
@@ -181,17 +185,39 @@ func recheckSource(ctx context.Context, spec protocol.TransferSpec, source strin
 		if resolved != source {
 			return fmt.Errorf("source path changed from %s to %s", source, resolved)
 		}
+	} else {
+		if spec.SourceRoot == "" {
+			return fmt.Errorf("transfer path metadata is incomplete")
+		}
+		resolved, err := ResolveRemoteSource(ctx, nil, spec)
+		if err != nil {
+			return err
+		}
+		if resolved != source {
+			return fmt.Errorf("source path changed from %s to %s", source, resolved)
+		}
+	}
+	if spec.Push {
+		if spec.DestinationRoot == "" {
+			return fmt.Errorf("transfer path metadata is incomplete")
+		}
+		resolved, err := ResolveRemoteDestination(ctx, nil, spec)
+		if err != nil {
+			return err
+		}
+		if destination != "" && resolved != destination {
+			return fmt.Errorf("destination path changed from %s to %s", destination, resolved)
+		}
 		return nil
 	}
-	if spec.SourceRoot == "" {
-		return nil
-	}
-	resolved, err := ResolveRemoteSource(ctx, nil, spec)
-	if err != nil {
-		return err
-	}
-	if resolved != source {
-		return fmt.Errorf("source path changed from %s to %s", source, resolved)
+	if destination != "" {
+		_, resolved, err := ResolvePaths(spec)
+		if err != nil {
+			return err
+		}
+		if resolved != destination {
+			return fmt.Errorf("destination path changed from %s to %s", destination, resolved)
+		}
 	}
 	return nil
 }

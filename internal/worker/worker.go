@@ -21,22 +21,24 @@ import (
 
 type Service struct{ Store *store.FileStore }
 
+var errStopped = errors.New("job is no longer active")
+
 func (s Service) Run(ctx context.Context, id string) error {
 	job, err := s.Store.Get(id)
 	if err != nil {
 		return err
 	}
 	if err := s.transition(job, store.Authenticating, "worker started"); err != nil {
-		return err
+		return s.stopped(err)
 	}
 	source, destination, err := ResolveTransfer(ctx, process.OSRunner{}, job.Spec)
 	if err != nil {
 		_, _ = s.Store.Update(id, func(j *store.Job) error { j.Error = err.Error(); j.UpdatedAt = time.Now(); return nil })
-		return s.transition(job, store.Failed, "configured path expansion failed")
+		return s.stopped(s.transition(job, store.Failed, "configured path expansion failed"))
 	}
 	if job.Spec.Local {
 		if err := ValidateLocalPaths(source, destination); err != nil {
-			return s.fail(job, err, "unsafe local copy paths")
+			return s.stopped(s.fail(job, err, "unsafe local copy paths"))
 		}
 	}
 	var session *verify.Session
@@ -47,7 +49,7 @@ func (s Service) Run(ctx context.Context, id string) error {
 		}
 		session, err = verify.OpenSession(ctx, job.Spec.ManagedConfig, hop)
 		if err != nil {
-			return s.fail(job, err, "verification SSH session failed")
+			return s.stopped(s.fail(job, err, "verification SSH session failed"))
 		}
 		_, err = s.Store.Update(id, func(j *store.Job) error {
 			j.VerifyDir = session.Dir()
@@ -72,10 +74,10 @@ func (s Service) Run(ctx context.Context, id string) error {
 	}
 	defer func() { _ = closeSession() }()
 	if err := rsync.ValidateFlags(job.Spec.Exclude, job.Spec.BWLimit); err != nil {
-		return s.fail(job, err, "invalid rsync flags")
+		return s.stopped(s.fail(job, err, "invalid rsync flags"))
 	}
-	if err := recheckSource(ctx, job.Spec, source); err != nil {
-		return s.fail(job, err, "source path changed after confinement check")
+	if err := recheckTransfer(ctx, job.Spec, source, destination); err != nil {
+		return s.stopped(s.fail(job, err, "path changed after confinement check"))
 	}
 	options := rsync.Options{Contents: job.Spec.Contents, Progress: true, VerboseSSH: !job.Spec.Local, Exclude: job.Spec.Exclude, BWLimit: job.Spec.BWLimit, Compress: job.Spec.Compress, Checksum: job.Spec.Checksum}
 	if session != nil {
@@ -99,20 +101,25 @@ func (s Service) Run(ctx context.Context, id string) error {
 		err = errors.Join(err, closeSession())
 		job, _ = s.Store.Get(id)
 		_, _ = s.Store.Update(id, func(j *store.Job) error { j.Error = err.Error(); j.UpdatedAt = time.Now(); return nil })
-		return s.transition(job, store.Failed, "rsync failed to start")
+		return s.stopped(s.transition(job, store.Failed, "rsync failed to start"))
 	}
 	waitErr := make(chan error, 1)
 	go func() { waitErr <- cmd.Wait() }()
 	rsyncStart, alive, identityErr := process.Identity(cmd.Process.Pid)
+	finished := false
 	if identityErr != nil || !alive {
-		_ = cmd.Process.Kill()
-		<-waitErr
-		if identityErr == nil {
-			identityErr = fmt.Errorf("rsync exited before its identity could be recorded")
+		select {
+		case err = <-waitErr:
+			finished = true
+		case <-time.After(100 * time.Millisecond):
+			_ = cmd.Process.Kill()
+			<-waitErr
+			if identityErr == nil {
+				identityErr = fmt.Errorf("rsync exited before its identity could be recorded")
+			}
+			return errors.Join(fmt.Errorf("identify rsync process: %v", identityErr), closeSession())
 		}
-		return errors.Join(fmt.Errorf("identify rsync process: %v", identityErr), closeSession())
-	}
-	if _, err := s.Store.Update(id, func(j *store.Job) error {
+	} else if _, err := s.Store.Update(id, func(j *store.Job) error {
 		j.RsyncPID = cmd.Process.Pid
 		j.RsyncStart = rsyncStart
 		return nil
@@ -121,8 +128,7 @@ func (s Service) Run(ctx context.Context, id string) error {
 		<-waitErr
 		return errors.Join(err, closeSession())
 	}
-	waitForHop := !job.Spec.Local && session == nil
-	finished := false
+	waitForHop := !finished && !job.Spec.Local && session == nil
 	if waitForHop {
 		select {
 		case <-hop.done:
@@ -139,7 +145,7 @@ func (s Service) Run(ctx context.Context, id string) error {
 		if err := s.transition(job, store.Running, message); err != nil {
 			_ = cmd.Process.Kill()
 			<-waitErr
-			return errors.Join(err, closeSession())
+			return errors.Join(s.stopped(err), closeSession())
 		}
 		err = <-waitErr
 	}
@@ -158,7 +164,7 @@ func (s Service) Run(ctx context.Context, id string) error {
 	if err == nil {
 		if job.Spec.Verify {
 			if e := s.transition(job, store.Verifying, "transfer finished; checking SHA-256 manifests"); e != nil {
-				return e
+				return s.stopped(e)
 			}
 			var summary verify.Summary
 			var verifyErr error
@@ -175,7 +181,7 @@ func (s Service) Run(ctx context.Context, id string) error {
 			}
 			if verifyErr != nil {
 				verifyErr = errors.Join(verifyErr, closeSession())
-				return s.fail(job, verifyErr, "SHA-256 verification failed")
+				return s.stopped(s.fail(job, verifyErr, "SHA-256 verification failed"))
 			}
 			_, e := s.Store.Update(id, func(j *store.Job) error {
 				if j.State == store.Verifying {
@@ -188,14 +194,14 @@ func (s Service) Run(ctx context.Context, id string) error {
 				return e
 			}
 			if e := closeSession(); e != nil {
-				return s.fail(job, e, "verification SSH cleanup failed")
+				return s.stopped(s.fail(job, e, "verification SSH cleanup failed"))
 			}
 		}
 		job, _ = s.Store.Get(id)
 		if job.State == store.Cancelled {
 			return nil
 		}
-		return s.transition(job, store.Completed, "transfer completed")
+		return s.stopped(s.transition(job, store.Completed, "transfer completed"))
 	}
 	exitCode := 1
 	var exitErr *exec.ExitError
@@ -211,9 +217,16 @@ func (s Service) Run(ctx context.Context, id string) error {
 		return nil
 	})
 	if authenticationFailure(exitCode, string(stderrOutput.diagnostic)) {
-		return s.transition(job, store.AuthRequired, "authentication is required before retry")
+		return s.stopped(s.transition(job, store.AuthRequired, "authentication is required before retry"))
 	}
-	return s.transition(job, store.Failed, fmt.Sprintf("rsync exited with code %d", exitCode))
+	return s.stopped(s.transition(job, store.Failed, fmt.Sprintf("rsync exited with code %d", exitCode)))
+}
+
+func (s Service) stopped(err error) error {
+	if errors.Is(err, errStopped) {
+		return nil
+	}
+	return err
 }
 
 func (s Service) fail(job store.Job, err error, message string) error {
@@ -256,9 +269,6 @@ func authenticationFailure(exitCode int, diagnostic string) bool {
 }
 
 func ResolvePaths(spec protocol.TransferSpec) (string, string, error) {
-	if spec.SourceRoot == "" && spec.DestinationRoot == "" {
-		return spec.Source, spec.Destination, nil
-	}
 	if spec.SourceRoot == "" || spec.SourcePath == "" || spec.DestinationRoot == "" || spec.DestinationPath == "" {
 		return "", "", fmt.Errorf("transfer path metadata is incomplete")
 	}
@@ -399,7 +409,7 @@ func (s Service) transition(job store.Job, to store.State, message string) error
 		return err
 	}
 	if from == store.Cancelled || from == store.Interrupted {
-		return nil
+		return errStopped
 	}
 	return s.Store.AppendEvent(job.ID, store.Event{Time: time.Now(), Type: "state_change", From: from, To: to, Message: message})
 }

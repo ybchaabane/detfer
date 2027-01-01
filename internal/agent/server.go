@@ -54,6 +54,10 @@ func (s Server) handle(request protocol.Request) protocol.Response {
 		response.Error = fmt.Sprintf("protocol major mismatch: local=%d remote=%d", protocol.Major, request.ProtocolMajor)
 		return response
 	}
+	if request.ProtocolMinor > protocol.Minor {
+		response.Error = fmt.Sprintf("protocol minor mismatch: local=%d remote=%d", protocol.Minor, request.ProtocolMinor)
+		return response
+	}
 	switch request.Method {
 	case "protocol.handshake":
 		return result(response, protocol.Handshake{Version: s.Version, ProtocolMajor: protocol.Major, ProtocolMinor: protocol.Minor, Capabilities: []string{"protocol.handshake", "endpoint.probe", "transfer.preview", "transfer.preview.page", "transfer.local", "transfer.push", "transfer.verify.sha256", "transfer.rsync.flags", "job.submit", "job.list", "job.get", "job.cancel", "job.retry", "job.gc", "job.prune", "log.read", "log.tail"}})
@@ -285,6 +289,9 @@ func validateSpec(spec protocol.TransferSpec) error {
 	if spec.Engine != "rsync" || spec.Source == "" || spec.Destination == "" {
 		return fmt.Errorf("transfer requires rsync source and destination")
 	}
+	if spec.SourceRoot == "" || spec.SourcePath == "" || spec.DestinationRoot == "" || spec.DestinationPath == "" {
+		return fmt.Errorf("transfer path metadata is incomplete")
+	}
 	if err := rsync.ValidateFlags(spec.Exclude, spec.BWLimit); err != nil {
 		return err
 	}
@@ -294,7 +301,22 @@ func validateSpec(spec protocol.TransferSpec) error {
 	if !safeConfigPath(spec.ManagedConfig) {
 		return fmt.Errorf("transfer requires rsync source, destination, and managed_config")
 	}
+	want, err := managedConfigPath()
+	if err != nil {
+		return err
+	}
+	if spec.ManagedConfig != want {
+		return fmt.Errorf("transfer requires the tool-owned managed SSH config")
+	}
 	return nil
+}
+
+func managedConfigPath() (string, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", fmt.Errorf("resolve executor home: %w", err)
+	}
+	return filepath.Join(home, ".config/detfer/ssh/config"), nil
 }
 
 func destinationState(ctx context.Context, runner process.Runner, spec protocol.TransferSpec, destination string) (bool, bool, error) {

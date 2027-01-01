@@ -37,7 +37,7 @@ func TestRealLocalPermissionFailureAndRecovery(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := time.Now()
-	if err := jobs.Create(store.Job{ID: id, State: store.Submitted, Spec: protocol.TransferSpec{Engine: "rsync", Local: true, Source: source, Destination: destination}, CreatedAt: now, UpdatedAt: now}); err != nil {
+	if err := jobs.Create(store.Job{ID: id, State: store.Submitted, Spec: protocol.TransferSpec{Engine: "rsync", Local: true, Source: source, Destination: destination, SourceRoot: root, SourcePath: "source", DestinationRoot: root, DestinationPath: "blocked/result"}, CreatedAt: now, UpdatedAt: now}); err != nil {
 		t.Fatal(err)
 	}
 	service := Service{Store: jobs}
@@ -93,9 +93,10 @@ func TestFilesystemFailuresPreservePartialAndCanRetry(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			destination := filepath.Join(t.TempDir(), "copy")
+			destRoot := t.TempDir()
+			destination := filepath.Join(destRoot, "copy")
 			now := time.Now()
-			job := store.Job{ID: id, State: store.Submitted, Spec: protocol.TransferSpec{Engine: "rsync", Local: true, Source: "/source", Destination: destination}, CreatedAt: now, UpdatedAt: now}
+			job := store.Job{ID: id, State: store.Submitted, Spec: protocol.TransferSpec{Engine: "rsync", Local: true, Source: "/source", Destination: destination, SourceRoot: "/", SourcePath: "source", DestinationRoot: destRoot, DestinationPath: "copy"}, CreatedAt: now, UpdatedAt: now}
 			if err := jobs.Create(job); err != nil {
 				t.Fatal(err)
 			}

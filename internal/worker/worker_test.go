@@ -40,13 +40,14 @@ func TestRunPersistsCompletionAndLogs(t *testing.T) {
 	if err := os.WriteFile(script, []byte("#!/bin/sh\necho transfer-output\nexit 0\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
+	installFakeSSH(t, bin, "/source")
 	oldPath := os.Getenv("PATH")
 	defer os.Setenv("PATH", oldPath)
 	os.Setenv("PATH", bin+string(os.PathListSeparator)+oldPath)
 	s := store.New(t.TempDir())
 	id, _ := store.NewID("gamma")
 	now := time.Now()
-	job := store.Job{ID: id, State: store.Submitted, Spec: protocol.TransferSpec{Engine: "rsync", Source: "alpha:/source", Destination: "/destination", ManagedConfig: "/home/u/config"}, CreatedAt: now, UpdatedAt: now}
+	job := store.Job{ID: id, State: store.Submitted, Spec: fakePullSpec(), CreatedAt: now, UpdatedAt: now}
 	if err := s.Create(job); err != nil {
 		t.Fatal(err)
 	}
@@ -85,7 +86,7 @@ func TestRunLocalCopyAndVerification(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := time.Now()
-	job := store.Job{ID: id, State: store.Submitted, Spec: protocol.TransferSpec{Engine: "rsync", Local: true, Verify: true, Source: source, Destination: destination}, CreatedAt: now, UpdatedAt: now}
+	job := store.Job{ID: id, State: store.Submitted, Spec: protocol.TransferSpec{Engine: "rsync", Local: true, Verify: true, Source: source, Destination: destination, SourceRoot: root, SourcePath: "source", DestinationRoot: root, DestinationPath: "copy"}, CreatedAt: now, UpdatedAt: now}
 	if err := jobs.Create(job); err != nil {
 		t.Fatal(err)
 	}
@@ -112,6 +113,7 @@ func TestRunWaitsForSecondHopAuthentication(t *testing.T) {
 	if err := os.WriteFile(script, []byte(body), 0700); err != nil {
 		t.Fatal(err)
 	}
+	installFakeSSH(t, bin, "/source")
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	jobs := store.New(t.TempDir())
 	id, err := store.NewID("gamma")
@@ -119,7 +121,7 @@ func TestRunWaitsForSecondHopAuthentication(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := time.Now()
-	job := store.Job{ID: id, State: store.Submitted, Spec: protocol.TransferSpec{Engine: "rsync", Source: "alpha:/source", Destination: "/destination", ManagedConfig: "/home/u/config"}, CreatedAt: now, UpdatedAt: now}
+	job := store.Job{ID: id, State: store.Submitted, Spec: fakePullSpec(), CreatedAt: now, UpdatedAt: now}
 	if err := jobs.Create(job); err != nil {
 		t.Fatal(err)
 	}
@@ -170,6 +172,7 @@ func TestRunDistinguishesAuthenticationFromTransportFailure(t *testing.T) {
 			if err := os.WriteFile(script, []byte("#!/bin/sh\nprintf '%s\\n' '"+tc.stderr[:len(tc.stderr)-1]+"' >&2\nexit 255\n"), 0700); err != nil {
 				t.Fatal(err)
 			}
+			installFakeSSH(t, bin, "/source")
 			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 			jobs := store.New(t.TempDir())
 			id, err := store.NewID("gamma")
@@ -177,7 +180,7 @@ func TestRunDistinguishesAuthenticationFromTransportFailure(t *testing.T) {
 				t.Fatal(err)
 			}
 			now := time.Now()
-			job := store.Job{ID: id, State: store.Submitted, Spec: protocol.TransferSpec{Engine: "rsync", Source: "alpha:/source", Destination: "/destination", ManagedConfig: "/home/u/config"}, CreatedAt: now, UpdatedAt: now}
+			job := store.Job{ID: id, State: store.Submitted, Spec: fakePullSpec(), CreatedAt: now, UpdatedAt: now}
 			if err := jobs.Create(job); err != nil {
 				t.Fatal(err)
 			}
@@ -199,9 +202,62 @@ func TestRecheckSourceRejectsAChangedRemotePath(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	spec := protocol.TransferSpec{Source: "alpha:/data/original", ManagedConfig: "/home/u/config", SourceRoot: "/data", SourcePath: "original"}
+	spec := protocol.TransferSpec{Source: "alpha:/data/original", Destination: "/project/copy", ManagedConfig: "/home/u/config", SourceRoot: "/data", SourcePath: "original", DestinationRoot: "/project", DestinationPath: "copy"}
 	if err := recheckSource(context.Background(), spec, "alpha:/data/original"); err == nil {
 		t.Fatal("expected a changed source path to fail the recheck")
+	}
+}
+
+func TestRecheckPushRejectsAChangedDestination(t *testing.T) {
+	root := t.TempDir()
+	source := filepath.Join(root, "payload")
+	if err := os.WriteFile(source, []byte("payload"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	bin := t.TempDir()
+	script := filepath.Join(bin, "ssh")
+	if err := os.WriteFile(script, []byte("#!/bin/sh\nprintf '/project/swapped\\n'\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	spec := protocol.TransferSpec{Push: true, Source: source, Destination: "gamma:/project/copied", ManagedConfig: "/home/u/config", SourceRoot: root, SourcePath: "payload", DestinationRoot: "/project", DestinationPath: "copied"}
+	if err := recheckTransfer(context.Background(), spec, source, "gamma:/project/copied"); err == nil {
+		t.Fatal("expected a changed push destination to fail the recheck")
+	}
+}
+
+func TestRunStopsWhenTheJobIsAlreadyCancelled(t *testing.T) {
+	jobs := store.New(t.TempDir())
+	id, err := store.NewID("gamma")
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	job := store.Job{ID: id, State: store.Cancelled, Spec: fakePullSpec(), CreatedAt: now, UpdatedAt: now}
+	if err := jobs.Create(job); err != nil {
+		t.Fatal(err)
+	}
+	if err := (&Service{Store: jobs}).Run(context.Background(), id); err != nil {
+		t.Fatal(err)
+	}
+	got, err := jobs.Get(id)
+	if err != nil || got.State != store.Cancelled {
+		t.Fatalf("job=%+v err=%v", got, err)
+	}
+}
+
+func fakePullSpec() protocol.TransferSpec {
+	return protocol.TransferSpec{
+		Engine: "rsync", Source: "alpha:/source", Destination: "/destination", ManagedConfig: "/home/u/config",
+		SourceRoot: "/source", SourcePath: "file", DestinationRoot: "/", DestinationPath: "destination",
+	}
+}
+
+func installFakeSSH(t *testing.T, bin, stdout string) {
+	t.Helper()
+	script := filepath.Join(bin, "ssh")
+	if err := os.WriteFile(script, []byte("#!/bin/sh\nprintf '%s\\n' '"+stdout+"'\n"), 0700); err != nil {
+		t.Fatal(err)
 	}
 }
 

@@ -60,7 +60,7 @@ done
 df -PB1 -- "$path"`
 	result, err := runner.Run(ctx, process.Command{
 		Program: "ssh",
-		Args:    []string{"-T", "-F", managedConfig, "-o", "BatchMode=yes", alias, "sh", "-s", "--", path},
+		Args:    []string{"-T", "-F", managedConfig, "-o", "BatchMode=yes", alias, "sh", "-s", "--", shellQuote(path)},
 		Stdin:   []byte(script),
 	})
 	if err != nil {
@@ -79,7 +79,7 @@ func sourceSize(ctx context.Context, runner process.Runner, spec protocol.Transf
 	}
 	return parseDu(runner, ctx, process.Command{
 		Program: "ssh",
-		Args:    []string{"-T", "-F", spec.ManagedConfig, "-o", "BatchMode=yes", alias, "du", "-sb", "--", path},
+		Args:    []string{"-T", "-F", spec.ManagedConfig, "-o", "BatchMode=yes", alias, "du", "-sb", "--", shellQuote(path)},
 	})
 }
 
@@ -115,6 +115,8 @@ func parseDu(runner process.Runner, ctx context.Context, command process.Command
 	}
 	return strconv.ParseInt(fields[0], 10, 64)
 }
+
+func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", "'\\''") + "'" }
 
 func parseDf(output string) (int64, error) {
 	lines := strings.Split(strings.TrimSpace(output), "\n")

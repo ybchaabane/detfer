@@ -37,7 +37,7 @@ import (
 	"github.com/ybchaabane/detfer/internal/worker"
 )
 
-var version = "0.2.0-dev"
+var version = "0.4.0-dev"
 
 func main() {
 	if len(os.Args) < 2 {
@@ -1259,7 +1259,13 @@ func terminal(state store.State) bool {
 	return state == store.Completed || state == store.AuthRequired || state == store.Failed || state == store.Cancelled || state == store.Interrupted
 }
 func printJob(job store.Job) {
-	fmt.Printf("%s\nstate: %s\nexecutor: %s\nsource: %s\ndestination: %s\n", job.ID, job.State, job.Executor, job.Spec.Source, job.Spec.Destination)
+	fmt.Printf("%s\nstate: %s\nexecutor: %s\nsource: %s\ndestination: %s\n",
+		termtext.ForFile(os.Stdout, job.ID),
+		job.State,
+		termtext.ForFile(os.Stdout, job.Executor),
+		termtext.ForFile(os.Stdout, job.Spec.Source),
+		termtext.ForFile(os.Stdout, job.Spec.Destination),
+	)
 	if job.Progress != nil {
 		fmt.Printf("progress: %.1f%% (%d/%d bytes)\n", job.Progress.Percent, job.Progress.BytesTransferred, job.Progress.TotalBytes)
 	}

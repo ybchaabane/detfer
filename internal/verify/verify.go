@@ -151,10 +151,13 @@ func remoteIsDir(ctx context.Context, runner process.Runner, managedConfig, alia
 	if socket != "" {
 		args = append(args, "-S", socket, "-o", "ControlMaster=auto")
 	}
-	args = append(args, alias, "test", "-d", path)
-	_, err := runner.Run(ctx, process.Command{Program: "ssh", Args: args})
+	args = append(args, alias, "test", "-d", shellQuote(path))
+	result, err := runner.Run(ctx, process.Command{Program: "ssh", Args: args})
 	if err != nil {
-		return false, nil
+		if result.Code == 1 {
+			return false, nil
+		}
+		return false, err
 	}
 	return true, nil
 }

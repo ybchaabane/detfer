@@ -2,6 +2,7 @@ package verify
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -22,7 +23,9 @@ type localPushRunner struct{}
 
 func (localPushRunner) Run(ctx context.Context, command process.Command) (process.Result, error) {
 	if n := len(command.Args); n >= 3 && command.Args[n-3] == "test" && command.Args[n-2] == "-d" {
-		return (process.OSRunner{}).Run(ctx, process.Command{Program: "test", Args: []string{"-d", command.Args[n-1]}})
+		path := strings.TrimPrefix(command.Args[n-1], "'")
+		path = strings.TrimSuffix(path, "'")
+		return (process.OSRunner{}).Run(ctx, process.Command{Program: "test", Args: []string{"-d", path}})
 	}
 	path := command.Args[len(command.Args)-1]
 	path = strings.TrimPrefix(path, "'")
@@ -118,6 +121,27 @@ func TestFileManifestUsesExistingDestinationDirectory(t *testing.T) {
 	if err != nil || localSummary != summary {
 		t.Fatalf("local summary = %+v, remote summary = %+v, error = %v", localSummary, summary, err)
 	}
+}
+
+func TestRemoteIsDirDistinguishesMissingPathFromTransportFailure(t *testing.T) {
+	missing := remoteIsDirRunner{code: 1, err: fmt.Errorf("exit 1")}
+	got, err := remoteIsDir(context.Background(), missing, "/unused/config", "gamma", "/project/file", "")
+	if err != nil || got {
+		t.Fatalf("missing path = %t, err = %v", got, err)
+	}
+	dropped := remoteIsDirRunner{code: 255, err: fmt.Errorf("connection closed")}
+	if _, err := remoteIsDir(context.Background(), dropped, "/unused/config", "gamma", "/project/file", ""); err == nil {
+		t.Fatal("expected a transport failure to be returned")
+	}
+}
+
+type remoteIsDirRunner struct {
+	code int
+	err  error
+}
+
+func (r remoteIsDirRunner) Run(context.Context, process.Command) (process.Result, error) {
+	return process.Result{Code: r.code}, r.err
 }
 
 func TestCompareLocalContents(t *testing.T) {

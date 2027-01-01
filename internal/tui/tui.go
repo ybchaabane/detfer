@@ -854,7 +854,7 @@ func (m Model) View() string {
 		} else if reason := m.previewBlockReason(); reason != "" {
 			b.WriteString("\n" + fitLine("Submit unavailable: "+reason, m.width))
 		} else {
-			b.WriteString("\nDestination is rechecked at submission.")
+			b.WriteString("\nSource and destination are rechecked at submission and again before rsync starts.")
 		}
 		b.WriteString("\n\n" + fitLine("↑/↓ PgUp/PgDn: scroll/pages  s: submit  p: preview again", m.width) + "\n")
 		b.WriteString(fitLine("e/Esc: edit  q: jobs", m.width) + "\n")

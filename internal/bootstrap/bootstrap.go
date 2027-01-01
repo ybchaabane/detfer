@@ -428,6 +428,11 @@ func (s Service) configureTargets(ctx context.Context, executor model.Node, home
 			return fmt.Errorf("no verified host keys available for %s; connect to it from the controller first", target.Node.Name)
 		}
 		knownHosts = append(knownHosts, target.KnownHosts...)
+		if target.Config.Port != "" {
+			if err := endpoint.ParsePort(target.Config.Port); err != nil {
+				return fmt.Errorf("%s: %w", target.Node.Name, err)
+			}
+		}
 		host := sshconfig.FromNode(target.Node, target.Config.HostName, target.Config.User, target.Config.Port)
 		host.KnownHosts = filepath.Join(managedDir, "known_hosts")
 		hosts = append(hosts, host)

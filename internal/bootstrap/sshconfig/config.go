@@ -18,6 +18,15 @@ func Render(hosts []Host, remoteConfigDir string) (string, error) {
 		if h.Alias == "" || h.HostName == "" || h.PublicKey == "" {
 			return "", fmt.Errorf("host alias, hostname, and public key are required")
 		}
+		if !safeHostValue(h.HostName) {
+			return "", fmt.Errorf("unsafe HostName %q for host %s", h.HostName, h.Alias)
+		}
+		if h.User != "" && !safeHostValue(h.User) {
+			return "", fmt.Errorf("unsafe User %q for host %s", h.User, h.Alias)
+		}
+		if h.Port != "" && !safePort(h.Port) {
+			return "", fmt.Errorf("unsafe Port %q for host %s", h.Port, h.Alias)
+		}
 		if h.ProxyJump != "" && (h.ProxyJump == h.Alias || strings.ContainsAny(h.ProxyJump, " \t\n")) {
 			return "", fmt.Errorf("invalid ProxyJump %q for host %s", h.ProxyJump, h.Alias)
 		}
@@ -41,6 +50,7 @@ func Render(hosts []Host, remoteConfigDir string) (string, error) {
 		b.WriteString(filepath.Join(remoteConfigDir, "keys", filepath.Base(h.PublicKey)))
 		b.WriteByte('\n')
 		b.WriteString("    IdentitiesOnly yes\n")
+		b.WriteString("    StrictHostKeyChecking yes\n")
 		if h.KnownHosts != "" {
 			// Keep host verification isolated to the tool-owned file.
 			b.WriteString("    UserKnownHostsFile ")
@@ -58,4 +68,34 @@ func Render(hosts []Host, remoteConfigDir string) (string, error) {
 }
 func FromNode(n model.Node, hostName, user, port string) Host {
 	return Host{Alias: n.Name, HostName: hostName, User: user, Port: port, PublicKey: n.PublicKey, ProxyJump: n.ProxyJump}
+}
+
+func safeHostValue(value string) bool {
+	if value == "" || strings.HasPrefix(value, "-") {
+		return false
+	}
+	for _, r := range value {
+		if r >= 'A' && r <= 'Z' || r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '.' || r == '_' || r == '-' || r == ':' {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+func safePort(value string) bool {
+	if value == "" {
+		return false
+	}
+	n := 0
+	for _, r := range value {
+		if r < '0' || r > '9' {
+			return false
+		}
+		n = n*10 + int(r-'0')
+		if n > 65535 {
+			return false
+		}
+	}
+	return n >= 1
 }

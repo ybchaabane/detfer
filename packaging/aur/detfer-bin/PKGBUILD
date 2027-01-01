@@ -1,6 +1,6 @@
 # Maintainer: Yassine Ben Chaabane
 pkgname=detfer-bin
-pkgver=0.3.1
+pkgver=0.4.0
 pkgrel=1
 pkgdesc='Detached rsync transfers over SSH'
 arch=('x86_64' 'aarch64')
@@ -12,8 +12,8 @@ conflicts=('detfer')
 options=('!strip')
 source_x86_64=("detfer-v${pkgver}-linux-amd64.tar.gz::https://github.com/ybchaabane/detfer/releases/download/v${pkgver}/detfer-v${pkgver}-linux-amd64.tar.gz")
 source_aarch64=("detfer-v${pkgver}-linux-arm64.tar.gz::https://github.com/ybchaabane/detfer/releases/download/v${pkgver}/detfer-v${pkgver}-linux-arm64.tar.gz")
-sha256sums_x86_64=('63b9f4ce10c65f781cb2f9fc52efa3f439521890bc0d934e91e41383e50ccf95')
-sha256sums_aarch64=('251ddb26062b26cd815c7b4bcbc03fa777fa8808df2e82ce5d8401ed32b06918')
+sha256sums_x86_64=('65797cfbeee2f050d0d3fcf170f26e3ec0b120005408f80cce4419d6b36344f4')
+sha256sums_aarch64=('68a0b2da5e412211761e74af85beaddbdef3a47a2eed7b4632bac938e70675b8')
 
 package() {
   install -Dm755 detfer "$pkgdir/usr/bin/detfer"

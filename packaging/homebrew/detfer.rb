@@ -1,28 +1,28 @@
 class Detfer < Formula
   desc "Detached rsync transfers over SSH"
   homepage "https://github.com/ybchaabane/detfer"
-  version "0.3.1"
+  version "0.4.0"
   license "MIT"
 
   on_macos do
     on_arm do
-      url "https://github.com/ybchaabane/detfer/releases/download/v0.3.1/detfer-v0.3.1-darwin-arm64.tar.gz"
-      sha256 "f5f49674921bb62b16b620fd3e88285aa4a59cca994768a79916246df17b1710"
+      url "https://github.com/ybchaabane/detfer/releases/download/v0.4.0/detfer-v0.4.0-darwin-arm64.tar.gz"
+      sha256 "3758a62fb94957ea2fddd926ef4c0e4723dc102eead6cb6474d0ab9d24929714"
     end
     on_intel do
-      url "https://github.com/ybchaabane/detfer/releases/download/v0.3.1/detfer-v0.3.1-darwin-amd64.tar.gz"
-      sha256 "28615aebc4a9c5d87ecfff8bb54eb860c292de76afe1d447fbd8715b0f5a3e8a"
+      url "https://github.com/ybchaabane/detfer/releases/download/v0.4.0/detfer-v0.4.0-darwin-amd64.tar.gz"
+      sha256 "3849cdff50a913ca845f2d5451e91eef5f5be0b9f404fb6719aa219a2e3ecbe1"
     end
   end
 
   on_linux do
     on_arm do
-      url "https://github.com/ybchaabane/detfer/releases/download/v0.3.1/detfer-v0.3.1-linux-arm64.tar.gz"
-      sha256 "251ddb26062b26cd815c7b4bcbc03fa777fa8808df2e82ce5d8401ed32b06918"
+      url "https://github.com/ybchaabane/detfer/releases/download/v0.4.0/detfer-v0.4.0-linux-arm64.tar.gz"
+      sha256 "68a0b2da5e412211761e74af85beaddbdef3a47a2eed7b4632bac938e70675b8"
     end
     on_intel do
-      url "https://github.com/ybchaabane/detfer/releases/download/v0.3.1/detfer-v0.3.1-linux-amd64.tar.gz"
-      sha256 "63b9f4ce10c65f781cb2f9fc52efa3f439521890bc0d934e91e41383e50ccf95"
+      url "https://github.com/ybchaabane/detfer/releases/download/v0.4.0/detfer-v0.4.0-linux-amd64.tar.gz"
+      sha256 "65797cfbeee2f050d0d3fcf170f26e3ec0b120005408f80cce4419d6b36344f4"
     end
   end
 
@@ -31,7 +31,6 @@ class Detfer < Formula
 
   def install
     bin.install "detfer"
-    # v0.3.1 archives predate the completion command.
     generate_completions_from_executable(bin/"detfer", "completion") if quiet_system(bin/"detfer", "completion", "bash")
   end
 

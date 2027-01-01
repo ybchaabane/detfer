@@ -1,7 +1,8 @@
 # Alternatives
 
-`detfer` runs detached rsync copies over SSH. The destination executes the
-job, so the controller can disconnect. The notes below compare that scope
+`detfer` runs detached rsync copies over SSH. A Linux executor runs the
+job, so the controller can disconnect. The destination pulls when it is an
+executor; otherwise the source can push. The notes below compare that scope
 with tools people often use for the same machines. They are not a ranking.
 
 Sources: [rsync(1)](https://download.samba.org/pub/rsync/rsync.1),
@@ -22,7 +23,7 @@ copy between two SSH machines either passes through the local host or
 runs from an attached session on one of them. A direct daemon connection
 (`host::module` or `rsync://`) is not encrypted unless it is tunneled.
 
-`detfer` starts rsync on the destination and keeps the controller off the
+`detfer` starts rsync on the executor and keeps the controller off the
 bulk path. It exposes a small set of rsync options and does not implement
 `--delete` or a full mirror.
 
@@ -37,7 +38,7 @@ unless `-R` is set. `-R` runs `scp` on the origin host and needs that host
 to authenticate to the destination. `sftp` is an interactive or batch
 client for one SSH server.
 
-These tools fit a short attached copy. They do not keep a destination-side
+These tools fit a short attached copy. They do not keep an executor-side
 job record, preview, or later `status` check after the client exits.
 `detfer` is aimed at that detached case, using rsync rather than SFTP.
 
@@ -63,7 +64,7 @@ administrators install and operate the collections.
 
 Use Globus when the sites already provide collections, or when a managed
 transfer service and sharing model are required. `detfer` needs only SSH
-access and a Linux destination; it does not provide a hosted control
+access and a Linux executor; it does not provide a hosted control
 plane, guest collections, or sharing.
 
 ## Choosing a tool
@@ -74,4 +75,4 @@ plane, guest collections, or sharing.
 | Short copy to or from one SSH host | scp or sftp |
 | Cloud storage, sync, or mounts | rclone |
 | Institution-managed collections and sharing | Globus |
-| Detached SSH copy run by the destination | detfer |
+| Detached SSH copy run by a Linux executor | detfer |

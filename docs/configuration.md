@@ -54,13 +54,14 @@ Omitting `forward_agent` defaults to false and makes cross-node `plan` reject
 the route and `doctor` fail its second-hop checks.
 
 Set `proxy_jump` on a source node when the destination must reach that source
-through another configured node. The value is the jump node's name, not an SSH
-alias. `setup` and `doctor` install the jump host with the other targets, even
-when `--targets` does not list it. The destination still pulls from the source;
-the jump forwards TCP and does not store the files. The jump host needs SSH
-forwarding, a verified host key on the controller, and its identity in the
-forwarded agent. A jump node does not need `executor = true` or the source
-copy tools.
+through another configured node. A push can set `proxy_jump` on the
+destination when the source reaches that destination through a jump. The
+value is the jump node's name, not an SSH alias. `setup` and `doctor` install
+the jump host with the other targets, even when `--targets` does not list it.
+The executor still copies directly with the other host; the jump forwards TCP
+and does not store the files. The jump host needs SSH forwarding, a verified
+host key on the controller, and its identity in the forwarded agent. A jump
+node does not need `executor = true` or the source copy tools.
 
 ```toml
 [nodes.jump]
@@ -75,7 +76,8 @@ public_key = "~/.ssh/id_ed25519_alpha.pub"
 
 `doctor` expands each relevant location root on its owning host. Roots on the
 executor must exist and be writable. Roots on a selected second-hop source
-must exist and be readable.
+must exist and be readable. For a push, `doctor` also checks that the
+destination roots are writable.
 
 The TUI reuses one SSH master per executor for as long as that TUI process
 runs. The control socket is private to the process and is removed when the TUI
@@ -141,8 +143,9 @@ HPC variables such as `$PROJECT` must be set there.
 ### HPC cluster
 
 Use the cluster SSH alias that reaches a login node. Prefer project or work
-roots that the destination can write. The destination needs `forward_agent`
-when it pulls from another cluster.
+roots that the executor can write. The destination needs `forward_agent`
+when it pulls from another cluster. If only the source is an executor, that
+source needs `forward_agent` so it can push.
 
 ```toml
 [nodes.cluster-a]
@@ -202,8 +205,9 @@ root = "/srv/share"
 
 A NAS can be a source when it offers SSH, rsync, and the other source tools
 listed in the README. Many NAS appliances are not Linux executors: `setup`
-requires a Linux destination with `flock`. Pull from the NAS onto a Linux
-executor instead of installing the runtime on the appliance.
+requires a Linux executor with `flock`. Pull from the NAS onto a Linux
+executor instead of installing the runtime on the appliance. A Linux
+executor can also push onto a NAS that accepts SSH and rsync.
 
 ```toml
 [nodes.linux-store]

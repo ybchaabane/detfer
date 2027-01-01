@@ -76,7 +76,9 @@ cross-node source is resolved on the source host: environment roots expand
 there, and a symlink that leaves the location root is rejected. The worker
 repeats that check immediately before rsync starts and fails the job if the
 resolved path changed. A push destination is resolved on the destination
-host in the same way.
+host in the same way, and the worker repeats that destination check
+immediately before rsync starts. A symlink swap after that recheck can still
+race with rsync opening the path.
 
 ## Routes and reachability
 
@@ -120,8 +122,10 @@ optional SHA-256 verification. File data still stays off the controller.
 
 When a jump node can forward TCP from the destination to the source, set
 `proxy_jump` on the source instead of staging. The destination still pulls
-from the source, and the jump does not store the files. Staging remains the
-workaround when neither a direct hop nor a jump hop is available.
+from the source, and the jump does not store the files. A push can likewise
+set `proxy_jump` on the destination when the source reaches that destination
+through a jump. Staging remains the workaround when neither a direct hop nor
+a jump hop is available.
 
 ## Copy modes
 

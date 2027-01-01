@@ -15,8 +15,9 @@ the other, stage the copy through an intermediate executor as described in
 1. Confirm both SSH aliases work from the controller, their host keys are in
    `~/.ssh/known_hosts`, and the required keys are loaded in `ssh-agent`.
 2. Create a config with your own aliases, public key paths, and writable roots.
-   Keep personal paths in your local config, outside this repository. For
-   example:
+   Keep personal paths in your local config, outside this repository. Save it
+   as `$HOME/.config/detfer/config.toml`, or another path you will export
+   below. For example:
 
    ```toml
    [nodes.source]
